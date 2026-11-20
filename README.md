@@ -43,8 +43,7 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   for the interface (FreeBSD's interface MIB, read by sysctl(3)): a lagg's, which it sets from its
   ports, and a cage's whose module the driver has not read, from the link it negotiated; 0, unknown,
   where neither says one - a bridge. The kernel's record also says when the interface was attached: one
-  made again starts its sample sequence again at 1, even where its counts are already past the old
-  ones;
+  made again starts its sample sequence again at 1, even where its counts are already past the old ones;
 - **the interval** - 20 s by default, 5 to 120 - sFlow version 5 speaks of "typical counter polling
   intervals between 20 to 120 seconds". At most 120 because the packet counts sFlow carries are 32 bits:
   at 10 Gbit/s of the smallest frames such a count goes round in 288 s, and a collector sees every turn
@@ -59,8 +58,7 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   lists beside its name. FreeBSD gives the index when the interface is made, the lowest free, so it can
   change at a boot or when os-xgs-npu makes its ports again (a coprocessor restore; on the XGS 136 a
   reload of its driver makes all fourteen again), in an order that can cross OPNsense's own VLANs and
-  bridges; the
-  name each sample carries lets a collector follow an interface to its new index;
+  bridges; the name each sample carries lets a collector follow an interface to its new index;
 - **the collectors** - up to two, IPv4 or IPv6, on UDP 6343 unless another port is given, each sent the
   same datagrams, of 1,400 bytes at most (the sFlow MIB's default); more interfaces than one datagram
   holds go in the next;
@@ -70,8 +68,8 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   in turn, and with a route to none the address found last - or an interface's own first address, never
   a CARP virtual one, so each firewall of a pair is its own agent. Automatic suits a collector reached
   over an interface whose address stays; where that is a WAN address from DHCP or PPPoE, choose an
-  interface whose address stays, or each new lease is a new agent to the collector. IPv6 addresses
-  that are temporary, deprecated or anycast are never taken;
+  interface whose address stays, or each new lease is a new agent to the collector. IPv6 addresses that
+  are temporary, deprecated or anycast are never taken;
 - **the sequence numbers** - each datagram's one more than the last; each interface's samples one more
   each round, started again at 1 where its counters are - an interface made again, or its index now
   another interface's - as the specification asks. Settings' Apply keeps them going: it asks the running
@@ -81,8 +79,9 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
 - **the agent** - a small Python program of the plugin's own, `agent.py`, under daemon(8) as the
   firewall's service `sflow`, started at boot while it is on, one at a time (a lock, so a collector gets
   one stream from this firewall: one started from a shell beside the service ends at once, and the
-  service's, started while one from a shell runs, waits for it to end, said once in the system log
-  with its pid). It reads with FreeBSD's own netstat and ifconfig, sends, and changes
+  service's, started while one from a shell runs, waits for it to end, said once in the system log with
+  its pid). It reads with FreeBSD's own netstat and ifconfig - and, read only, the kernel's record of
+  each interface and, for a bridge, os-xgs-npu's driver's count of each port - sends, and changes
   nothing: no rule, no interface, no setting of os-xgs-npu's, and no port is ever put in promiscuous
   mode. No package is needed beside it;
 - **the page** - four cards: the agent (off, sending, failing - its last round failed or no collector
@@ -179,47 +178,67 @@ the lab of this phase.
   XGS 136. The plan's next part, after those measurements; until then, counters only.
 - **the lab** - none of this has run on an appliance yet. The plan's test: a collector in the lab, what
   it receives against generated traffic, in hardware and through the host, on the second XGS 3300 and
-  the XGS 136, the difference measured and written; with them a plain OPNsense, a filter reload in the
-  middle of a transfer, and the removal.
+  the XGS 136, the difference measured and written; with them a bridge, a VLAN and a lagg in hardware,
+  a plain OPNsense, a filter reload in the middle of a transfer, an independent sFlow decoder beside
+  the lab's own, the package, and the removal.
+- **ifOutDiscards** - sent as not available, which the specification allows when it is so in every
+  sample: netstat gives drops out only with `-d`, which writes a second `dropped-packets` in the same
+  JSON object, and the command the agent runs is phase 0's.
 - **the page in a browser** - not opened yet, in either theme or language.
 
 ## What is tested
 
 On 2026-11-20, from this branch, away from an appliance - the checks, run under Python 3.14, PHP 8.5
-and node 24 (the page's script under node 26 too):
+and node 24:
 
-- **the agent** - `tools/test-sflow.py`, 103 checks: the datagrams read back by a decoder written again
+- **the agent** - `tools/test-sflow.py`, 162 checks: the datagrams read back by a decoder written again
   from the specification's XDR - every field of `if_counters` in its place, counters not available all
-  ones, values unknown 0, the address union, 30 samples in three datagrams of at most 1,400 bytes, their
-  sequence numbers going round past 2^32 - 1; netstat's link rows and ifconfig's media, status, kinds and
-  addresses, as FreeBSD 15.1 prints them (`tools/fixtures`, every address a documentation one); the
-  collectors taken and refused; the interfaces to send, os-xgs-npu's own links and OPNsense's dynamic
-  ones left out; rounds sent to two collectors on the loopback, IPv4 and IPv6, their counters as netstat
-  gave them, a packet count past 32 bits, the sequence started again for an interface whose counters
-  went back and for an index now another's, a collector refusing and coming back - said in the system log
-  once, again after an hour or when the clock went back - netstat failing, ifconfig failing, an interface
-  not there, off, no
-  collector, config.xml unreadable; the agent's address; the status file; the loop's rounds, its stop
-  within a second and a round that fails; one agent at a time; the page's status; the command lines;
-- **the model** - `tools/test-model.php`, 55 checks: the same collectors as the agent reads them, two at
-  most, one it cannot send to, the same one twice, one while on; the model's XML in step with the agent's
-  defaults, bounds and patterns;
-- **the page's API** - `tools/test-mvc.php`, 10 checks: the status, Apply's order on and off, Settings;
-- **the page's script** - `tools/test-page.js`, 28 checks, under node with a stand-in jQuery: the cards
-  in each state, the fifth card, the lines under them, markup in a value written as text, Apply;
-- **the installation** - `tools/test-install.py`, 38 checks, in a temporary root: every file laid down
+  ones, values unknown 0, the address union, `port_name` beside it, 30 samples in three datagrams of at
+  most 1,400 bytes and FreeBSD's longest names nine to a datagram, sequence numbers going round past
+  2^32 - 1; netstat's link rows and ifconfig's media, status, kinds, addresses, a bridge's members, a
+  lagg's ports and a VLAN's parent, as FreeBSD 15.1 prints them (`tools/fixtures`, every address a
+  documentation one); the kernel's interface record read back (`struct ifmibdata`), its speed where the
+  medium names none and its attach time as a reset; the collectors taken and refused - a port by name,
+  a link-local or IPv4-mapped address, digits other than ASCII's; the interfaces to send, os-xgs-npu's
+  own links and OPNsense's dynamic ones left out, each one not sent with its reason; rounds sent to two
+  collectors on the loopback, IPv4 and IPv6, their counters as netstat gave them, a packet count past 32
+  bits, the sequence started again for an interface whose counters went back, for an index now
+  another's and for one the kernel attached again; a bridge's samples with what os-xgs-npu's driver
+  counted on its members - its two families' records, the first reading, a port first seen, a lagg's
+  ports, a member with a VLAN left out and said, the driver adding nothing, its record not read and read
+  again, the bridge made again, and nothing asked of the driver without os-xgs-npu or a bridge; a
+  collector refusing and coming back - said in the system log once, again after an hour or when the
+  clock went back - netstat failing or not JSON, ifconfig failing, an interface not there, off, no
+  collector, config.xml unreadable, each round's error with its code; the agent's address, a collector
+  with no route first or second, the last address kept; `show` writing nothing to the system log; the
+  status file; the loop's rounds, the first wait's random length, its stop within a second, Settings'
+  Apply (SIGHUP) in a wait, config.xml read again and the sequences going on, a round that fails; one
+  agent at a time, the service's waiting for one from a shell; the page's status, failing among its
+  states; the command lines;
+- **the model** - `tools/test-model.php`, 85 checks: the same collectors as the agent reads them, two at
+  most, one it cannot send to, a port IPPortField takes and the agent cannot read, the same one twice,
+  one while on; the model's XML in step with the agent's defaults, bounds and patterns;
+- **the page's API** - `tools/test-mvc.php`, 10 checks: the status, Apply's order on (reload) and off,
+  Settings, the configd actions;
+- **the page's script** - `tools/test-page.js`, 34 checks, under node with a stand-in jQuery: the cards
+  in each state, failing among them, a round's error by its code, the fifth card, the lines under them
+  (sent or to send, a bridge's members left out, each interface not sent with its reason), markup in a
+  value written as text, Apply;
+- **the installation** - `tools/test-install.py`, 40 checks, in a temporary root: every file laid down
   with its mode and taken away, the menu at XGS 71 or under Reporting, nothing copied with a syntax error,
-  Apply's step at install, the rc script starting the agent under daemon(8) and believing a pidfile only
-  when its process is the agent's, the agent stopped first at a removal, nothing done by the old package
-  in an upgrade, every configd action the scripts ask for there;
+  the install's restart, the rc script starting the agent under daemon(8) as the service, its reload - a
+  SIGHUP to the agent, or a start - and believing a pidfile only when its process is the agent's, the
+  agent stopped first at a removal, nothing done by the old package in an upgrade, every configd action
+  the scripts ask for there;
 - **the self-update** - `tools/test-self-update.py`, 45 checks, as os-blocklists has it;
-- **the strings** - `tools/check-strings.py`: each of the 57 strings the GUI shows is in `source.json`;
-  12 have their Arabic in opnsense-arabic already, the other 45 wait for it there;
+- **the strings** - `tools/check-strings.py`: each of the 70 strings the GUI shows is in `source.json`;
+  15 have their Arabic in opnsense-arabic already, the other 55 wait for it there;
 - **the rest** - every installed file removed by the uninstaller (`tools/check-uninstall.sh`), `php -l`,
   `py_compile` and pyflakes, `sh -n`, XML and JSON, nothing private, no Arabic in the code, the copyright
   line; and, by hand, the page kit (kit).
 
-Not tested: anything on an appliance (above).
+Not tested: anything on an appliance (above), the kernel's record and os-xgs-npu's driver's among it -
+the tests give both as fixtures.
 
 ## Installation
 
