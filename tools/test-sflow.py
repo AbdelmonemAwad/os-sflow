@@ -1079,6 +1079,25 @@ check('the page: the agent not running - stopped, and what it last did not shown
       (page(alive=False)['state'], page(alive=False)['collectors'][0]['sent'], page(alive=False)['at'],
        [i['index'] for i in page(alive=False)['interfaces']]), ('stopped', 0, None, [None] * 6))
 check('the page: running but no round for three intervals - late', page(now=clock.at + 71)['state'], 'late')
+check('the page: the interfaces from the round this status is of, so said as sent; not running, from Settings',
+      (page()['fresh'], page(alive=False)['fresh']), (True, False))
+with open(kept, encoding='utf-8') as handle:
+    good = json.load(handle)
+
+
+def kept_as(**changes):
+    with open(kept, 'w', encoding='utf-8') as handle:
+        json.dump(dict(good, **changes), handle)
+
+
+kept_as(error={'at': good['at'], 'code': 'counters', 'detail': '/usr/bin/netstat ended 1', 'message': '/usr/bin/netstat ended 1'})
+check('the page: running, its last round failed - failing, not sending, its error given', (page()['state'], page()['error']['code']),
+      ('failing', 'counters'))
+kept_as(collectors=[dict(c, error='EHOSTUNREACH: No route to host', error_at=good['at']) for c in good['collectors']])
+check('the page: running, every collector refusing the last round - failing', page()['state'], 'failing')
+kept_as(collectors=[dict(c, error='EHOSTUNREACH: No route to host', error_at=good['at'] - 20) for c in good['collectors']])
+check('the page: a collector\'s error from an earlier round only - sending', page()['state'], 'sending')
+kept_as()
 check('the page: off, and on with no collector', (page(enabled='0')['state'], page(collectors='')['state']), ('off', 'nowhere'))
 check('the page: a refused collector said', page(collectors='0.0.0.0,%s' % one.text)['refused'], ['0.0.0.0'])
 check('the page: the status file unreadable or not there is no failure',

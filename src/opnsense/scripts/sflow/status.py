@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
 #
-"""What the page shows, as one JSON object: whether sFlow is on and the agent running, what its last
-round sent and where, which interfaces it sends and which it could not find, and what it depends on -
+"""What the page shows, as one JSON object: whether sFlow is on and the agent running - off, no collector
+(nowhere), stopped, late (no round for three intervals), failing (its last round failed, or no collector
+took it) or sending - what its last round sent and where, which interfaces it sends and which it could not find, and what it depends on -
 whether os-xgs-npu is installed and adds the coprocessor's counts to the interfaces' counters.
 
     status.py        the cards and the lines under them
@@ -77,7 +78,9 @@ def report(config=None, path=agent.STATUS, project=settings.PROJECT, alive=runni
             'failed': int(stats.get('failed') or 0), 'error': stats.get('error'),
             'error_at': stats.get('error_at'), 'last': stats.get('last'),
         })
-    if fresh and conf['enabled'] and conf['collectors']:
+    # sent by the round this status is of; else what the settings would send, with no index yet
+    sent = fresh and conf['enabled'] and bool(conf['collectors'])
+    if sent:
         interfaces = [i for i in (last.get('interfaces') or []) if isinstance(i, dict)]
         missing = [i for i in (last.get('missing') or []) if isinstance(i, dict)]
     else:
@@ -91,11 +94,15 @@ def report(config=None, path=agent.STATUS, project=settings.PROJECT, alive=runni
         state = 'stopped'
     elif late:
         state = 'late'
+    elif sent and (isinstance(last.get('error'), dict) or (collectors and all(
+            c['error'] and c['error_at'] == last.get('at') for c in collectors))):
+        # the last round failed, or sent to every collector in vain: running, and nothing goes
+        state = 'failing'
     else:
         state = 'sending'
     return {
         'state': state, 'enabled': conf['enabled'], 'read': conf['read'], 'running': up, 'late': bool(late),
-        'interval': conf['interval'], 'chosen': bool(conf['interfaces']),
+        'interval': conf['interval'], 'chosen': bool(conf['interfaces']), 'fresh': bool(sent),
         'agent': last.get('agent') if fresh else None, 'how': last.get('how') if fresh else None,
         'agent_key': conf['agent'],
         'collectors': collectors, 'refused': conf['refused'],

@@ -320,7 +320,7 @@ function status(data) {
 }
 
 const base = {
-    state: 'sending', enabled: true, read: true, running: true, late: false, interval: 20, chosen: false,
+    state: 'sending', enabled: true, read: true, running: true, late: false, interval: 20, chosen: false, fresh: true,
     agent: '192.0.2.1', how: 'automatic', agent_key: '',
     collectors: [{text: '192.0.2.10:6343', sent: 1234, bytes: 1, failed: 0, error: null, error_at: null, last: 1795000000},
         {text: '[2001:db8::10]:6343', sent: 1234, bytes: 1, failed: 0, error: null, error_at: null, last: 1795000000}],
@@ -374,13 +374,22 @@ check('a round\'s error by its code, in the page\'s words, the program\'s own af
 
 status(Object.assign({}, base, {state: 'late'}));
 check('late: the agent amber', [cards()[0].cls, cards()[0].value, cards()[0].sub], ['warn', 'late', 'no round for three intervals']);
-status(Object.assign({}, base, {state: 'stopped', running: false, agent: null, at: null,
+status(Object.assign({}, base, {state: 'stopped', running: false, agent: null, at: null, fresh: false,
     counts: {collectors: 2, interfaces: 2, missing: 0, sent: 0, failed: 0},
     interfaces: [{key: 'wan', descr: 'WAN', device: 'oxp0', index: null}, {key: 'lan', descr: 'LAN', device: 'oxp1', index: null}]}));
 check('not running: the agent red, Apply starts it; no round yet', [cards()[0].cls, cards()[0].value, cards()[0].sub,
     cards()[3].value, cards()[3].sub], ['bad', 'not running', 'Apply in Settings starts it', '-', 'none yet']);
-check('not running: the interfaces listed without an index', shown('sf-sent'),
-    'Sent, each under the index a collector shows it by: WAN oxp0, LAN oxp1.');
+check('not running: what Settings would send, without an index - not said as sent', shown('sf-sent'),
+    'To send: WAN oxp0, LAN oxp1.');
+status(Object.assign({}, base, {state: 'failing', error: {at: 1795000000, code: 'counters', detail: '/usr/bin/netstat ended 1',
+    message: '/usr/bin/netstat ended 1'}}));
+check('failing, the last round\'s error: the agent red, the error under it', [cards()[0].cls, cards()[0].value, cards()[0].sub],
+    ['bad', 'failing', 'Counters could not be read: /usr/bin/netstat ended 1']);
+status(Object.assign({}, base, {state: 'failing',
+    collectors: [Object.assign({}, base.collectors[0], {failed: 7, error: 'EHOSTUNREACH: No route to host', error_at: 1795000000})],
+    counts: {collectors: 1, interfaces: 2, missing: 0, sent: 0, failed: 7}}));
+check('failing, no collector taking the round: the agent red, and why', [cards()[0].cls, cards()[0].value, cards()[0].sub,
+    cards()[1].cls], ['bad', 'failing', 'no collector took the last round', 'warn']);
 status(Object.assign({}, base, {state: 'off', enabled: false, running: false, collectors: [], at: null,
     counts: {collectors: 0, interfaces: 2, missing: 0, sent: 0, failed: 0}}));
 check('off: the agent grey, nothing sent; no collector grey; no interface line', [cards()[0].cls, cards()[0].value,

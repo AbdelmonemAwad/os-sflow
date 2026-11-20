@@ -69,6 +69,7 @@
             'nowhere': ['warn', "{{ lang._('no collector') }}", "{{ lang._('nothing is sent') }}"],
             'stopped': ['bad', "{{ lang._('not running') }}", "{{ lang._('Apply in Settings starts it') }}"],
             'late': ['warn', "{{ lang._('late') }}", "{{ lang._('no round for three intervals') }}"],
+            'failing': ['bad', "{{ lang._('failing') }}", "{{ lang._('no collector took the last round') }}"],
             'sending': ['ok', "{{ lang._('sending') }}", '']
         };
 
@@ -142,6 +143,9 @@
             const c = data.counts || {};
             const state = states[data.state] || states.stopped;
             let sub = state[2];
+            if (data.state === 'failing' && data.error) {
+                sub = failure(data.error);
+            }
             if (data.state === 'sending') {
                 sub = plain("{{ lang._('every %s s') }}").replace('%s', count(data.interval)) +
                     (data.agent ? ' · ' + plain("{{ lang._('agent %s') }}").replace('%s', plain(data.agent)) : '');
@@ -170,8 +174,9 @@
 
             $('#sf-xgs').toggle(!!data.xgs && data.count_ports !== false);
             $('#sf-alone').toggle(!data.xgs);
-            line('#sf-sent', "{{ lang._('Sent, each under the index a collector shows it by:') }}",
-                data.enabled ? $.map(data.interfaces || [], named) : []);
+            /* sent by the agent's last round, under their index; else what Settings would send */
+            line('#sf-sent', data.fresh ? "{{ lang._('Sent, each under the index a collector shows it by:') }}" :
+                "{{ lang._('To send:') }}", data.enabled ? $.map(data.interfaces || [], named) : []);
             /* a bridge's members whose share of the traffic in hardware is not in its samples (hardware.py) */
             line('#sf-bridges', "{{ lang._('Bridge members whose traffic in hardware is not in their bridge\'s samples, as each carries a VLAN the coprocessor counts with it:') }}",
                 data.enabled ? $.map(data.interfaces || [], function (i) {
