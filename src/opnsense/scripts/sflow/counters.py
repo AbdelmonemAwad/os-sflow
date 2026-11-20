@@ -269,12 +269,12 @@ def parse_ifmib(data):
 
 
 def _sysctl():
-    """(ctypes, libc's sysctl) or None - not FreeBSD, or no ctypes."""
+    """(ctypes, libc's sysctl) or None - not FreeBSD, or no ctypes. Looked up in what Python itself has
+    loaded (dlopen(NULL)), libc among it, so no program is run to find the library."""
     if not _SYSCTL:
         try:
             import ctypes
-            import ctypes.util
-            call = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True).sysctl
+            call = ctypes.CDLL(None, use_errno=True).sysctl
             call.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
                              ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t)
             call.restype = ctypes.c_int
