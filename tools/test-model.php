@@ -163,7 +163,7 @@ namespace {
           'an address the agent cannot send to: said on Collectors');
     check(saved('1', '') === [[$field, 'Give a collector to send to, or turn sFlow off.']], 'on with no collector: said');
     check(saved('1', 'collector.example') === [], 'text that is no collector: left to IPPortField, not said twice');
-    $port = [[$field, 'Give the port as a number after one colon: 192.0.2.10:6343 or [2001:db8::10]:6343.']];
+    $port = [[$field, 'A port as a number after one colon: 192.0.2.10:6343 or [2001:db8::10]:6343.']];
     foreach ($named as $text) {
         check(saved('1', $text) === $port, "a port IPPortField takes and the agent cannot read, said on Collectors: '$text'");
     }

@@ -36,7 +36,7 @@ class Sflow extends BaseModel
             if ($found === null) {
                 if (Collector::portNotNumber($entry)) {
                     $messages->appendMessage(new Message(
-                        gettext('Give the port as a number after one colon: 192.0.2.10:6343 or [2001:db8::10]:6343.'),
+                        gettext('A port as a number after one colon: 192.0.2.10:6343 or [2001:db8::10]:6343.'),
                         $field
                     ));
                 }
