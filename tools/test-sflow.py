@@ -135,6 +135,10 @@ def decode(data):
                 fields = Xdr(raw)
                 record['counters'] = {name: (fields.u64() if size == 8 else fields.u32()) for name, size in IF_COUNTERS}
                 fields.end()
+            elif record['format'] == 1005:
+                fields = Xdr(raw)
+                record['name'] = fields.opaque().decode('utf-8')
+                fields.end()
             else:
                 record['raw'] = raw
             sample['records'].append(record)
@@ -146,7 +150,12 @@ def decode(data):
 
 def ifc(datagram):
     """{index: if_counters} of a decoded datagram"""
-    return {s['index']: s['records'][0]['counters'] for s in datagram['samples']}
+    return {s['index']: next(r['counters'] for r in s['records'] if r['format'] == 1) for s in datagram['samples']}
+
+
+def names(datagram):
+    """{index: port_name} of a decoded datagram"""
+    return {s['index']: [r['name'] for r in s['records'] if r['format'] == 1005] for s in datagram['samples']}
 
 
 # --- the encoding ---------------------------------------------------------------------------------------
@@ -198,6 +207,17 @@ check('their sequence numbers one after the other, going round past 2^32 - 1',
       ([s for s, _ in grams], [decode(g)['sequence'] for _, g in grams]), ([4294967295, 0, 1], [4294967295, 0, 1]))
 check('every sample once, in order', [s['index'] for _, g in grams for s in decode(g)['samples']], list(range(1, 31)))
 check('no sample, no datagram', sflow.datagrams('192.0.2.1', 1, 0, []), [])
+check('XDR string<255>: its length, its bytes padded to four, cut at 255',
+      (sflow.string('oxp1').hex(), sflow.string('lagg0').hex(), len(sflow.string('x' * 300))),
+      ('000000046f787031', '000000056c61676730000000', 4 + 256))
+named = sflow.counters_sample(3, 9, [(sflow.IF_COUNTERS, raw), (sflow.PORT_NAME, sflow.port_name('oxp1_vlan10'))])
+back = decode(sflow.datagram('192.0.2.1', 1, 0, [named]))['samples'][0]
+check('a counters_sample with its port_name beside if_counters (enterprise 0, format 1005), read back',
+      ([r['format'] for r in back['records']], back['records'][1]['name'], len(named)), ([1, 1005], 'oxp1_vlan10', 140))
+longest = sflow.counters_sample(1, 1, [(sflow.IF_COUNTERS, raw), (sflow.PORT_NAME, sflow.port_name('x' * 15))])
+check('FreeBSD\'s longest name, 15 bytes: 144 a sample, 9 to a datagram of 1,400 bytes',
+      (len(longest), [len(decode(g)['samples']) for _, g in sflow.datagrams('192.0.2.1', 1, 0, [longest] * 18)]),
+      (144, [9, 9]))
 
 # --- what is read -------------------------------------------------------------------------------------------
 
@@ -454,6 +474,8 @@ check('LAN: half duplex, promiscuous; the VLAN l2vlan; the lagg ieee8023adLag wi
       (c[9]['ifDirection'], c[9]['ifPromiscuousMode'], c[8]['ifPromiscuousMode'], c[20]['ifType'], c[21]['ifType'],
        c[21]['ifSpeed'], c[11]['ifSpeed']), (2, 1, 0, 135, 161, 0, 0))
 check('every sample\'s sequence 1 at the first round', sorted(s['sequence'] for s in g['samples']), [1] * 5)
+check('each sample names its interface beside its counters - the index can change, the name lets a collector '
+      'follow it', names(g), {8: ['oxp0'], 9: ['oxp1'], 11: ['oxp3'], 20: ['oxp1_vlan10'], 21: ['lagg0']})
 check('the round\'s status: sent, the interface whose device is gone said, the agent automatic',
       ([i['key'] for i in first['interfaces']], first['missing'], first['agent'], first['how']),
       (['wan', 'lan', 'opt2', 'opt4', 'opt5'], [{'key': 'opt6', 'descr': 'GONE', 'device': 'oxp5'}], '127.0.0.1', 'automatic'))

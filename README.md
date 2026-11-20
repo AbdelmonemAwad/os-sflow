@@ -32,7 +32,9 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
 **Reporting: sFlow** (XGS: sFlow, order 71, when os-xgs-npu is installed), one page, off by default:
 
 - **the counters** - each interval, one `netstat --libxo json -ibn` and one `ifconfig -a`, and for each
-  interface to send, one sFlow version 5 `counters_sample` holding one `if_counters` record: the
+  interface to send, one sFlow version 5 `counters_sample` holding an `if_counters` record and a
+  `port_name` record, the interface's name (enterprise 0, format 1005 of the sFlow OpenFlow structures,
+  which a port outside OpenFlow "may include ... to report the ifName"). `if_counters` holds the
   interface's index, kind, speed, duplex and status; octets and packets in and out, errors in and out,
   drops in, promiscuous mode. What netstat does not give or split - multicast and broadcast packets,
   unknown protocols, drops out - goes as "not available", the maximum value, as the specification asks,
@@ -49,7 +51,11 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
 - **the interfaces** - every assigned interface, VLANs among them, or those chosen in Settings; never
   os-xgs-npu's own links, the management link to the coprocessor (oxmgmt0, mvmgmt0) and its inspector's
   port (oxips0). Each goes under its interface index, the number a collector shows it by, which the page
-  lists beside its name;
+  lists beside its name. FreeBSD gives the index when the interface is made, the lowest free, so it can
+  change at a boot or when os-xgs-npu makes its ports again (a coprocessor restore; on the XGS 136 a
+  reload of its driver makes all fourteen again), in an order that can cross OPNsense's own VLANs and
+  bridges; the
+  name each sample carries lets a collector follow an interface to its new index;
 - **the collectors** - up to two, IPv4 or IPv6, on UDP 6343 unless another port is given, each sent the
   same datagrams, of 1,400 bytes at most (the sFlow MIB's default); more interfaces than one datagram
   holds go in the next;

@@ -11,6 +11,9 @@
     counters_sample     format 2: sequence_number, source_id (type << 24 | index), counter_record<>
     counter_record      data_format, opaque counter_data<>
     if_counters         format 1: the generic interface counters, 88 bytes
+    port_name           format 1005: the interface's name, string<255> - the sFlow OpenFlow structures'
+                        (https://sflow.org/sflow_openflow.txt): "Non-OpenFlow ports may include the
+                        port_name structure to report the ifName associated with the port"
 
 "Unknown counter. Use the maximum counter value to indicate that the counter is not available", and an
 unknown integer value is 0 (the specification's own words): a counter given as None here goes out as
@@ -23,6 +26,7 @@ import struct
 VERSION = 5
 COUNTERS_SAMPLE = 2             # enterprise 0, format 2
 IF_COUNTERS = 1                 # enterprise 0, format 1
+PORT_NAME = 1005                # enterprise 0, format 1005
 SOURCE_IFINDEX = 0              # a data source of type 0: an interface, by its index
 MAX_DATAGRAM = 1400             # sFlowRcvrMaximumDatagramSize's default in the sFlow MIB
 
@@ -55,6 +59,12 @@ def opaque(data):
     return u32(len(data)) + data + b'\0' * (-len(data) % 4)
 
 
+def string(text, limit=255):
+    """XDR's string<limit>: its length, then its bytes, padded to four."""
+    data = text.encode('utf-8')[:limit]
+    return u32(len(data)) + data + b'\0' * (-len(data) % 4)
+
+
 def data_format(enterprise, number):
     return (enterprise << 12) | number
 
@@ -78,6 +88,11 @@ def if_counters(values):
             value = (UNKNOWN64 if width == 8 else UNKNOWN32) if counter else 0
         out += u64(value) if width == 8 else u32(value)
     return out
+
+
+def port_name(name):
+    """port_name's counter_data: the interface's name, as ifName has it - FreeBSD's, 15 bytes at most."""
+    return string(name)
 
 
 def counters_sample(sequence, index, records):

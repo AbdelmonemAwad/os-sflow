@@ -17,7 +17,8 @@ point 9).
 
 What each round does: config.xml read again when it changed (the settings, which interfaces are
 assigned); one `netstat --libxo json -ibn` and one `ifconfig -a` (counters.py); for each interface to
-send, a counters_sample whose sequence number goes up by one each round and starts again at 1 when the
+send, a counters_sample - its if_counters and its port_name, the interface's name - whose sequence
+number goes up by one each round and starts again at 1 when the
 interface's counters do - an interface made again, or another one in its index ("If the agent resets
 any of the counters then it must also reset the sequence_number", sFlow version 5); the samples in
 datagrams of at most 1,400 bytes, each datagram's sequence number one more than the last; the same
@@ -309,7 +310,11 @@ class Agent:
             source['epoch'] = epoch
         self.sources[index] = source
         values = self.values(link, view, mib)
-        data = sflow.counters_sample(source['sequence'], index, [(sflow.IF_COUNTERS, sflow.if_counters(values))])
+        # the name beside the counters: the index is a collector's only key without SNMP, and FreeBSD
+        # gives one at attach, the lowest free, so a port made again - after a boot, a coprocessor restore -
+        # may come back under another; the name lets a collector follow it
+        data = sflow.counters_sample(source['sequence'], index, [(sflow.IF_COUNTERS, sflow.if_counters(values)),
+                                                                 (sflow.PORT_NAME, sflow.port_name(entry['device']))])
         shown = {
             'key': entry['key'], 'descr': entry['descr'], 'device': entry['device'], 'index': index,
             'sequence': source['sequence'], 'type': values['ifType'], 'speed': values['ifSpeed'],
