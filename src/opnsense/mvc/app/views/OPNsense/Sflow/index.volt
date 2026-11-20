@@ -148,7 +148,7 @@
                 data.enabled ? $.map(data.interfaces || [], named) : []);
             line('#sf-missing', "{{ lang._('Not found on this firewall, so not sent:') }}",
                 data.enabled ? $.map(data.missing || [], named) : []);
-            line('#sf-refused', "{{ lang._('Left out of Collectors, not an address the agent can send to:') }}",
+            line('#sf-refused', "{{ lang._('Left out of Collectors, as the agent cannot send to them:') }}",
                 $.map(data.refused || [], plain));
             line('#sf-errors', "{{ lang._('Not sent to:') }}", $.map(errors, function (x) {
                 return plain(x.text) + ' (' + plain(x.error) + ', ' + when(x.error_at) + ')';

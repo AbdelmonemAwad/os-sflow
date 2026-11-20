@@ -374,7 +374,7 @@ check('off: the agent grey, nothing sent; no collector grey; no interface line',
 status(Object.assign({}, base, {state: 'nowhere', collectors: [], refused: ['0.0.0.0'],
     counts: {collectors: 0, interfaces: 2, missing: 0, sent: 0, failed: 0}}));
 check('on with no collector: the agent amber; the collector left out said', [cards()[0].cls, cards()[0].value,
-    shown('sf-refused')], ['warn', 'no collector', 'Left out of Collectors, not an address the agent can send to: 0.0.0.0.']);
+    shown('sf-refused')], ['warn', 'no collector', 'Left out of Collectors, as the agent cannot send to them: 0.0.0.0.']);
 
 /* os-xgs-npu: its count of the ports on, off, or not installed */
 status(Object.assign({}, base, {count_ports: false}));

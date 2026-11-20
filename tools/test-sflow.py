@@ -268,6 +268,19 @@ refused = ['', '0.0.0.0', '::', '255.255.255.255', '224.0.0.1', 'ff02::1', '192.
            '192.0.2.10:abc', '[192.0.2.10]:6343', 'collector.example', '[2001:db8::10]:x', '192.0.2.300']
 check('collectors refused: none, unspecified, broadcast, multicast, a port out of range, a name',
       [settings.collector(t) for t in refused], [None] * len(refused))
+# the same entries as tools/test-model.php's: what an IPv6 socket cannot send to, and a port IPPortField
+# takes - by its service's name, a range, behind a second colon - that is no number after one colon
+unsendable = ['fe80::1', '[fe80::1]:6343', 'febf::1', '::ffff:192.0.2.10', '[::ffff:192.0.2.10]:6343']
+named = ['192.0.2.10:snmp', '192.0.2.10:http', '[2001:db8::10]::6343', '[2001:db8::10]:snmp', '[2001:db8::10]: 6343',
+         '[2001:db8::10]:6343:6344']
+check('collectors refused: an IPv6 link-local address (no zone can be given) and an IPv4-mapped one',
+      [settings.collector(t) for t in unsendable], [None] * len(unsendable))
+check('collectors refused: a port by name, as a range or behind a second colon',
+      [settings.collector(t) for t in named], [None] * len(named))
+check('a port in digits other than ASCII\'s is no port, as the model has it',
+      settings.collector('192.0.2.10:' + ''.join(chr(0x660 + d) for d in (6, 3, 4, 3))), None)
+check('neither link-local nor IPv4-mapped: taken', [settings.collector(t)['text'] for t in ('fec0::1', '2001:db8::ffff:192.0.2.10')],
+      ['[fec0::1]:6343', '[2001:db8::ffff:c000:20a]:6343'])
 check('a bare IPv6 address is an address, whatever ends it: a port goes in brackets',
       settings.collector('2001:db8::10:6344')['text'], '[2001:db8::10:6344]:6343')
 check('the interval: 5 to 120, 20 otherwise', [settings.interval(v) for v in ('5', '120', '4', '121', 'x', None, '30')],

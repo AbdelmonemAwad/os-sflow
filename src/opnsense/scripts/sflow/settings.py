@@ -86,14 +86,16 @@ def _text(node, tag, default=''):
 def collector(text):
     """One collector as the page takes it - 192.0.2.10, 192.0.2.10:6343, 2001:db8::10 or
     [2001:db8::10]:6343, OPNsense's IPPortField with the port optional - as
-    {'text', 'family', 'address', 'port'}, or None. The port is 6343 where none is given. An address
-    the agent cannot send to is None: unspecified, multicast, the IPv4 broadcast (Sflow.php refuses the
-    same)."""
+    {'text', 'family', 'address', 'port'}, or None. The port is 6343 where none is given, and a number
+    in ASCII digits after one colon: a port by its service's name, a range or a second colon, which
+    IPPortField takes, is None here as Sflow.php refuses it. An address the agent cannot send to is
+    None: unspecified, multicast, the IPv4 broadcast, an IPv6 link-local one (no zone can be given) or
+    an IPv4-mapped one, which an IPv6 socket does not send to on FreeBSD (Sflow.php refuses the same)."""
     text = (text or '').strip()
     port = PORT
     host = text
     if text.startswith('['):
-        found = re.match(r'^\[([^\]]+)\](?::(\d{1,5}))?$', text)
+        found = re.fullmatch(r'\[([^\]]+)\](?::([0-9]{1,5}))?', text)
         if not found:
             return None
         host = found.group(1)
@@ -101,7 +103,7 @@ def collector(text):
             port = int(found.group(2))
     elif text.count(':') == 1:
         host, _, digits = text.partition(':')
-        if not digits.isdigit():
+        if not re.fullmatch(r'[0-9]{1,5}', digits):
             return None
         port = int(digits)
     try:
@@ -111,6 +113,8 @@ def collector(text):
     if not 1 <= port <= 65535 or (ip.version == 4 and text.startswith('[')):
         return None
     if ip.is_unspecified or ip.is_multicast or (ip.version == 4 and int(ip) == 0xffffffff):
+        return None
+    if ip.version == 6 and (ip.is_link_local or ip.ipv4_mapped is not None):
         return None
     address = ip.compressed
     shown = '%s:%d' % (address, port) if ip.version == 4 else '[%s]:%d' % (address, port)

@@ -125,13 +125,29 @@ namespace {
         $found = Collector::parse($text);
         check($found !== null && $found['key'] === $key && $found['usable'], "a collector taken: '$text' is $key");
     }
-    foreach (['0.0.0.0', '::', '255.255.255.255', '224.0.0.1', 'ff02::1'] as $text) {
+    foreach (['0.0.0.0', '::', '255.255.255.255', '224.0.0.1', 'ff02::1', 'fe80::1', '[fe80::1]:6343', 'febf::1',
+              '::ffff:192.0.2.10', '[::ffff:192.0.2.10]:6343'] as $text) {
         $found = Collector::parse($text);
         check($found !== null && !$found['usable'], "an address the agent cannot send to: '$text'");
     }
+    foreach (['fec0::1', '2001:db8::ffff:192.0.2.10', '::192.0.2.10'] as $text) {
+        $found = Collector::parse($text);
+        check($found !== null && $found['usable'], "neither link-local nor IPv4-mapped, so taken: '$text'");
+    }
     foreach (['', '192.0.2.10:0', '192.0.2.10:65536', '192.0.2.10:abc', '[192.0.2.10]:6343', 'collector.example',
               '[2001:db8::10]:x', '192.0.2.300'] as $text) {
-        check(Collector::parse($text) === null, "no collector at all, IPPortField's to say: '$text'");
+        check(Collector::parse($text) === null, "no collector the agent reads: '$text'");
+    }
+    /* what IPPortField takes - Util::isPort() asks getservbyname(), takes a range, and an IPv6 address's
+       port is what is left once every colon around it is trimmed - and the agent cannot read */
+    $named = ['192.0.2.10:snmp', '192.0.2.10:http', '[2001:db8::10]::6343', '[2001:db8::10]:snmp',
+              '[2001:db8::10]: 6343', '[2001:db8::10]:6343:6344'];
+    foreach ($named as $text) {
+        check(Collector::parse($text) === null && Collector::portNotNumber($text), "a port that is not a number: '$text'");
+    }
+    foreach (['192.0.2.10:6343', '[2001:db8::10]:6343', '192.0.2.10', '[2001:db8::10]', '192.0.2.10:65536',
+              'collector.example', 'collector.example:snmp', '[192.0.2.10]:snmp', '2001:db8::10'] as $text) {
+        check(!Collector::portNotNumber($text), "not a named port, or not an address with a port: '$text'");
     }
 
     $field = 'general.collectors';
@@ -147,6 +163,13 @@ namespace {
           'an address the agent cannot send to: said on Collectors');
     check(saved('1', '') === [[$field, 'Give a collector to send to, or turn sFlow off.']], 'on with no collector: said');
     check(saved('1', 'collector.example') === [], 'text that is no collector: left to IPPortField, not said twice');
+    $port = [[$field, 'Give the port as a number after one colon: 192.0.2.10:6343 or [2001:db8::10]:6343.']];
+    foreach ($named as $text) {
+        check(saved('1', $text) === $port, "a port IPPortField takes and the agent cannot read, said on Collectors: '$text'");
+    }
+    $local = saved('1', 'fe80::1,::ffff:192.0.2.10');
+    check(count($local) === 2 && $local[0][0] === $field && strpos($local[0][1], 'link-local') !== false,
+          'a link-local and an IPv4-mapped collector: said on Collectors, each');
 
     /* the model's XML in step with the scripts - read as text: not every PHP the checks run on has
        SimpleXML (os-quota's test reads its model the same way) */
