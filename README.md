@@ -37,8 +37,12 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   drops in, promiscuous mode. What netstat does not give or split - multicast and broadcast packets,
   unknown protocols, drops out - goes as "not available", the maximum value, as the specification asks,
   and every packet is in the unicast count, as host-sflow, the sFlow authors' own agent, does where it
-  cannot split them. Speed comes from the medium ifconfig names, and is 0, unknown, where it names
-  none - a lagg, or a module the driver has not read yet;
+  cannot split them. Speed comes from the medium ifconfig names, else from the speed the kernel holds
+  for the interface (FreeBSD's interface MIB, read by sysctl(3)): a lagg's, which it sets from its
+  ports, and a cage's whose module the driver has not read, from the link it negotiated; 0, unknown,
+  where neither says one - a bridge. The kernel's record also says when the interface was attached: one
+  made again starts its sample sequence again at 1, even where its counts are already past the old
+  ones;
 - **the interval** - 20 s by default, 5 to 120. At most 120 because the packet counts sFlow carries are
   32 bits: at 10 Gbit/s of the smallest frames such a count goes round in 288 s, and a collector sees
   every turn only with a sample inside each;

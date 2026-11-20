@@ -181,7 +181,7 @@ class Agent:
     last counters, what was sent to each collector and how it went."""
 
     def __init__(self, config=None, project=settings.PROJECT, read=counters.read, clock=time.time,
-                 uptime=uptime_ms, status=STATUS, probe=source_address):
+                 uptime=uptime_ms, status=STATUS, probe=source_address, mib=counters.ifmib):
         self.config = config or settings.CONFIG
         self.project = project
         self.read = read
@@ -189,6 +189,7 @@ class Agent:
         self.uptime = uptime
         self.status_path = status
         self.probe = probe
+        self.mib = mib                  # index -> the kernel's record of the interface, or None
         self.found = None               # the agent's address Automatic found last in this run
         self.started = clock()
         self.sequence = 0               # the last datagram's sequence number
@@ -260,14 +261,15 @@ class Agent:
 
     # -- what is sent ----------------------------------------------------------------------------------
 
-    def values(self, link, view):
-        """if_counters' fields for one interface from netstat's link row and ifconfig's view of it."""
+    def values(self, link, view, mib=None):
+        """if_counters' fields for one interface from netstat's link row and ifconfig's view of it - its
+        speed from the medium ifconfig names, else the kernel's (mib), else 0, unknown."""
         admin = bool(link['flags'] & counters.IFF_UP)
         up = admin and counters.oper(link, view)
         return {
             'ifIndex': link['index'],
             'ifType': view['type'] if view else counters.OTHER,
-            'ifSpeed': view['speed'] if view else 0,
+            'ifSpeed': (view['speed'] if view else 0) or (mib or {}).get('baudrate') or 0,
             'ifDirection': view['duplex'] if view else 0,
             'ifStatus': (1 if admin else 0) | (2 if up else 0),
             'ifInOctets': link['in_bytes'],
@@ -286,22 +288,27 @@ class Agent:
             'ifPromiscuousMode': 1 if link['flags'] & counters.IFF_PROMISC else 0,
         }
 
-    def sample(self, entry, link, view):
+    def sample(self, entry, link, view, mib=None):
         """One counters_sample for an assigned interface, its sequence number moved on - or started
-        again at 1 where its counters went back or its index now names another interface."""
+        again at 1 where its counters went back, its index now names another interface, or the kernel
+        says it was attached again (ifi_epoch: made again, though its counts may be past the old)."""
         index = link['index']
         last = (link['in_bytes'], link['out_bytes'], link['in_packets'], link['out_packets'])
+        epoch = (mib or {}).get('epoch')
         source = self.sources.get(index)
         if source is not None and (source['device'] != entry['device'] or any(
-                now is not None and then is not None and now < then for now, then in zip(last, source['last']))):
+                now is not None and then is not None and now < then for now, then in zip(last, source['last']))
+                or None not in (epoch, source['epoch']) and epoch != source['epoch']):
             self.note('%s: its counters started again, and so does its sample sequence' % entry['device'])
             source = None
         if source is None:
-            source = {'device': entry['device'], 'sequence': 0, 'last': last}
+            source = {'device': entry['device'], 'sequence': 0, 'last': last, 'epoch': epoch}
         source['sequence'] = (source['sequence'] + 1) & sflow.UNKNOWN32
         source['last'] = last
+        if epoch is not None:
+            source['epoch'] = epoch
         self.sources[index] = source
-        values = self.values(link, view)
+        values = self.values(link, view, mib)
         data = sflow.counters_sample(source['sequence'], index, [(sflow.IF_COUNTERS, sflow.if_counters(values))])
         shown = {
             'key': entry['key'], 'descr': entry['descr'], 'device': entry['device'], 'index': index,
@@ -420,7 +427,7 @@ class Agent:
             if link is None:
                 left.append(dict(entry))
                 continue
-            data, shown = self.sample(entry, link, self.views.get(entry['device']))
+            data, shown = self.sample(entry, link, self.views.get(entry['device']), self.mib(link['index']))
             samples.append(data)
             seen.add(link['index'])
             status['interfaces'].append(shown)

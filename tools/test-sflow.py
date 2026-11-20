@@ -258,6 +258,31 @@ check('oper status: ifconfig\'s word, else up and running',
       (counters.oper(links['oxp0'], media['oxp0']), counters.oper(links['oxp2'], media['oxp2']),
        counters.oper(links['lo0'], media['lo0']), counters.oper({'flags': 0x1}, None)), (True, False, True, False))
 
+
+
+def ifmibdata(name, baudrate, epoch, at=56, datalen=152):
+    """A struct ifmibdata as FreeBSD's sysctl gives it: ifmd_name, nine ints, then if_data at 56 (a
+    64-bit machine) - its type, physical, addrlen, hdrlen, link state, vhid, datalen, mtu, metric,
+    baudrate, thirteen counters, epoch, lastchange."""
+    head = name.encode('ascii').ljust(16, b'\0') + struct.pack('=9i', 1, 0x8843, 0, 50, 0, 0, 0, 0, 0)
+    head = head.ljust(at, b'\0')
+    data = struct.pack('=6BHIIQ13Qq16s', 6, 0, 6, 14, 2, 0, datalen, 1500, 0, baudrate, *([0] * 13), epoch, b'')
+    return head + data
+
+
+raw_mib = ifmibdata('lagg0', 2 * 10 ** 9, 1234)
+check('the kernel\'s record of an interface: struct ifmibdata, 208 bytes on a 64-bit machine', len(raw_mib), 208)
+check('read back: its name, the speed the kernel holds, the time it was attached', counters.parse_ifmib(raw_mib),
+      {'name': 'lagg0', 'baudrate': 2 * 10 ** 9, 'epoch': 1234})
+check('and where a 64-bit number aligns to four, if_data at 52', counters.parse_ifmib(ifmibdata('em0', 10 ** 9, 7, at=52)),
+      {'name': 'em0', 'baudrate': 10 ** 9, 'epoch': 7})
+check('a record that is not one - its size, or ifi_datalen - is none',
+      (counters.parse_ifmib(raw_mib[:-1]), counters.parse_ifmib(ifmibdata('em0', 1, 1, datalen=144)),
+       counters.parse_ifmib(b'')), (None, None, None))
+check('asked of a machine with no FreeBSD sysctl(3), or for no index: none, never an error',
+      (counters.ifmib(0), counters.ifmib(None), counters.ifmib(1) is None or isinstance(counters.ifmib(1), dict)),
+      (None, None, True))
+
 # --- the settings -------------------------------------------------------------------------------------------
 
 taken = {
@@ -383,6 +408,15 @@ class Collector:
 
 def reading(netstat=NETSTAT, ifconfig=IFCONFIG):
     return lambda: (counters.parse_netstat(netstat), counters.parse_ifconfig(ifconfig))
+
+
+def routes(table):
+    """The source address towards each collector this firewall has a route to; none to the others."""
+    def probe(family, address, port):
+        if address in table:
+            return table[address]
+        raise OSError(errno.ENETUNREACH, os.strerror(errno.ENETUNREACH))
+    return probe
 
 
 one = Collector(4)
@@ -554,6 +588,27 @@ if six:
 box.read = reading()
 del said[:]
 
+# the kernel's speed where the medium names none, and its attach time as a counter reset
+records = {8: {'name': 'oxp0', 'baudrate': 10 ** 9, 'epoch': 100}, 11: {'name': 'oxp3', 'baudrate': 10 ** 10, 'epoch': 100},
+           21: {'name': 'lagg0', 'baudrate': 2 * 10 ** 9, 'epoch': 100}, 9: {'name': 'oxp1', 'baudrate': 10 ** 9, 'epoch': 100}}
+kernel = agent.Agent(config=config(path=os.path.join(work, 'mib.xml'), collectors=one.text), project=PROJECT, read=reading(),
+                     clock=clock, uptime=lambda: 1, status=os.path.join(work, 'mib.json'),
+                     probe=routes({'127.0.0.1': '127.0.0.1'}), mib=lambda index: records.get(index))
+first_mib = kernel.round(send=False)
+c_mib = ifc(decode(bytes.fromhex(first_mib['preview'][0]['hex'])))
+check('speed: the medium ifconfig names first - WAN\'s 10Gbase-T though the kernel says 1 Gbit/s, the VLAN\'s 1000baseT '
+      '- else the kernel\'s: the lagg\'s from its ports, the cage\'s whose module is not read from its link',
+      [c_mib[i]['ifSpeed'] for i in (8, 21, 11, 20)], [10 ** 10, 2 * 10 ** 9, 10 ** 10, 10 ** 9])
+records[9] = dict(records[9], epoch=200)
+after_mib = kernel.round(send=False)
+check('an interface the kernel attached again: its sample sequence from 1, though its counts went on; the others 2',
+      {s['index']: s['sequence'] for s in decode(bytes.fromhex(after_mib['preview'][0]['hex']))['samples']},
+      {8: 2, 9: 1, 11: 2, 20: 2, 21: 2})
+records.clear()
+check('the kernel not to be read: nothing started again on that account', {
+    s['index']: s['sequence'] for s in decode(bytes.fromhex(kernel.round(send=False)['preview'][0]['hex']))['samples']},
+      {8: 3, 9: 2, 11: 3, 20: 3, 21: 3})
+
 # off, no collector, config.xml unreadable
 box.config = config(enabled='0', collectors=one.text)
 off = box.round()
@@ -577,15 +632,6 @@ check('from an interface with no address: automatic, and said', (r['agent'], r['
       ('127.0.0.1', 'automatic, the interface having no address'))
 one.take()
 check('no collector: no address', box.agent_address(settings.read(config(collectors=''), PROJECT), {}), (None, 'automatic'))
-
-
-def routes(table):
-    """The source address towards each collector this firewall has a route to; none to the others."""
-    def probe(family, address, port):
-        if address in table:
-            return table[address]
-        raise OSError(errno.ENETUNREACH, os.strerror(errno.ENETUNREACH))
-    return probe
 
 
 def agent_of(status):

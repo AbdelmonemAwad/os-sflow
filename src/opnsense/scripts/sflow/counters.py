@@ -13,6 +13,13 @@
   ifconfig -a                  what netstat does not say: the link's status, its media - so its speed
                                and duplex - and what kind of interface it is, by the lines ifconfig
                                prints for it; and its addresses, for the agent's own.
+  the kernel's interface MIB   net.link.generic.ifdata.<index>.general, FreeBSD's struct ifmibdata
+                               (net/if_mib.h), read by sysctl(3): the speed the kernel holds
+                               (if_baudrate), for an interface whose medium names none - a lagg, which
+                               sets it from its ports, a cage whose module the driver has not read, which
+                               the driver sets from the link it negotiated - and the time it was attached
+                               (ifi_epoch), the sFlow MIB's ifCounterDiscontinuityTime: an interface made
+                               again is a counter reset even where its counts are past the old ones.
 
 The field names are FreeBSD 15.1's, as phase 0 read them on the second XGS 3300 (received-packets,
 received-bytes, received-errors, dropped-packets, sent-packets, sent-bytes, send-errors, collisions,
@@ -22,6 +29,7 @@ flags, mtu, name, network, address; usr.bin/netstat/if.c). Nothing here talks to
 import ipaddress
 import json
 import re
+import struct
 import subprocess
 
 NETSTAT = ['/usr/bin/netstat', '--libxo', 'json', '-ibn']
@@ -41,6 +49,15 @@ L2VLAN = 135
 LAG = 161               # ieee8023adLag
 BRIDGE = 209
 OTHER = 1
+
+
+# net.link.generic.ifdata.<index>.general: CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, the index,
+# IFDATA_GENERAL (sys/sysctl.h, sys/socket.h, net/if_mib.h). A name with the index in it cannot be asked
+# of sysctl(8) - the kernel's name2oid stops at ifdata, a node with a handler - so it is asked by number.
+IFMIB = (4, 18, 0, 2)
+IFDATA_GENERAL = 1
+IF_DATA = 152           # sizeof(struct if_data): the same on every machine, its unions say so
+_SYSCTL = []            # libc's sysctl(3) once found, or False where there is none
 
 
 class ReadError(Exception):
@@ -224,6 +241,55 @@ def first_address(media, family):
         if ip.version == family and not ip.is_loopback:
             return ip.compressed
     return None
+
+
+def parse_ifmib(data):
+    """{'name', 'baudrate', 'epoch'} from a struct ifmibdata, or None where it is not one: ifmd_name, 16
+    bytes, then nine ints, then struct if_data - at 56 where a 64-bit number is aligned to eight, at 52
+    where to four - whose ifi_datalen must say 152; ifi_baudrate at 16 into it, ifi_epoch at 128."""
+    for at in (56, 52):
+        if len(data) != at + IF_DATA or struct.unpack_from('=H', data, at + 6)[0] != IF_DATA:
+            continue
+        return {
+            'name': data[:16].split(b'\0', 1)[0].decode('ascii', 'replace'),
+            'baudrate': struct.unpack_from('=Q', data, at + 16)[0],
+            'epoch': struct.unpack_from('=q', data, at + 128)[0],
+        }
+    return None
+
+
+def _sysctl():
+    """(ctypes, libc's sysctl) or None - not FreeBSD, or no ctypes."""
+    if not _SYSCTL:
+        try:
+            import ctypes
+            import ctypes.util
+            call = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True).sysctl
+            call.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
+                             ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t)
+            call.restype = ctypes.c_int
+            _SYSCTL.append((ctypes, call))
+        except (ImportError, OSError, AttributeError, TypeError):
+            _SYSCTL.append(False)
+    return _SYSCTL[0] or None
+
+
+def ifmib(index):
+    """The kernel's own record of the interface of that index - {'name', 'baudrate', 'epoch'}, read
+    only - or None where it cannot be read."""
+    found = _sysctl()
+    if found is None or not isinstance(index, int) or index <= 0:
+        return None
+    ctypes, call = found
+    mib = (ctypes.c_int * 6)(*(IFMIB + (index, IFDATA_GENERAL)))
+    buffer = ctypes.create_string_buffer(512)
+    size = ctypes.c_size_t(len(buffer))
+    try:
+        if call(mib, len(mib), buffer, ctypes.byref(size), None, 0) != 0:
+            return None
+    except (OSError, ValueError, ctypes.ArgumentError):
+        return None
+    return parse_ifmib(buffer.raw[:size.value])
 
 
 def read():
