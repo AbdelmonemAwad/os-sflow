@@ -57,9 +57,10 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   another interface's - as the specification asks. Both start again at 1 when the agent does: Settings'
   Apply, an update, a boot;
 - **the agent** - a small Python program of the plugin's own, `agent.py`, under daemon(8) as the
-  firewall's service `sflow`, started at boot while it is on. It reads with FreeBSD's own netstat and
-  ifconfig, sends, and changes nothing: no rule, no interface, no setting of os-xgs-npu's, and no port
-  is ever put in promiscuous mode. No package is needed beside it;
+  firewall's service `sflow`, started at boot while it is on, one at a time (a lock, so a collector gets
+  one stream from this firewall). It reads with FreeBSD's own netstat and ifconfig, sends, and changes
+  nothing: no rule, no interface, no setting of os-xgs-npu's, and no port is ever put in promiscuous
+  mode. No package is needed beside it;
 - **the page** - four cards: the agent (off, sending, not running, late), the collectors with the
   datagrams sent and not sent, the interfaces with those not found, the last round with its error; a
   fifth where os-xgs-npu is installed with its "Count hardware traffic on the interfaces" off; under
@@ -102,6 +103,8 @@ show across a reload is not measured yet.
   of a 10-second stream in hardware on an XGS 3300, about its first second on the XGS 136 (os-xgs-npu's
   measurement of 2026-10-24). Samples of those would be samples of handshakes;
 - **no flows** - a collector gets each interface's volume, not who talked to whom;
+- **no word from the collector** - UDP says nothing of what arrives: a datagram counted as sent was handed
+  to the network, and a collector that is down, or a firewall on the way that drops it, is not seen here;
 - **no total of its own** - a VLAN's traffic is in its own interface's counters and in those of the port
   that carries it, as the host counts a tagged frame on both, and os-xgs-npu adds the coprocessor's counts
   to both (its driver's source): a collector adding every interface up counts that traffic twice;
@@ -133,7 +136,7 @@ show across a reload is not measured yet.
 On 2026-11-20, from this branch, away from an appliance - the checks, run under Python 3.14, PHP 8.5
 and node 24 (the page's script under node 26 too):
 
-- **the agent** - `tools/test-sflow.py`, 100 checks: the datagrams read back by a decoder written again
+- **the agent** - `tools/test-sflow.py`, 103 checks: the datagrams read back by a decoder written again
   from the specification's XDR - every field of `if_counters` in its place, counters not available all
   ones, values unknown 0, the address union, 30 samples in three datagrams of at most 1,400 bytes, their
   sequence numbers going round past 2^32 - 1; netstat's link rows and ifconfig's media, status, kinds and
@@ -145,7 +148,7 @@ and node 24 (the page's script under node 26 too):
   once, again after an hour or when the clock went back - netstat failing, ifconfig failing, an interface
   not there, off, no
   collector, config.xml unreadable; the agent's address; the status file; the loop's rounds, its stop
-  within a second and a round that fails; the page's status; the command lines;
+  within a second and a round that fails; one agent at a time; the page's status; the command lines;
 - **the model** - `tools/test-model.php`, 55 checks: the same collectors as the agent reads them, two at
   most, one it cannot send to, the same one twice, one while on; the model's XML in step with the agent's
   defaults, bounds and patterns;

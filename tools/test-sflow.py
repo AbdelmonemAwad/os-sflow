@@ -676,6 +676,24 @@ with open(os.path.join(work, 'self.pid'), 'w') as handle:
 check('the page: a pid alive that is not the agent\'s - not running', status.running(pidfile=os.path.join(work, 'self.pid')),
       False)
 
+# --- one agent at a time --------------------------------------------------------------------------------------
+
+if agent.fcntl is not None:
+    lock = os.path.join(work, 'db', 'agent.lock')
+    holder = agent.hold(lock)
+    check('one agent at a time: the lock taken once, a second refused', (holder is not None, agent.hold(lock)),
+          (True, None))
+    agent.LOCK = lock
+    del said[:]
+    check('run while another agent holds the lock: ends at once, 1, and says so',
+          (agent.main(['agent.py', 'run']), said), (1, [('another agent is running: this one ends', True)]))
+    holder.close()
+    again = agent.hold(lock)
+    check('the lock free again once its holder ends', again is not None, True)
+    again.close()
+else:
+    print('     (no flock on this machine: the lock left out)')
+
 # --- the command lines --------------------------------------------------------------------------------------
 
 for module, argv in ((agent, ['agent.py', 'show']), (status, ['status.py']), (settings, ['settings.py', 'enabled'])):

@@ -27,7 +27,9 @@ count, as host-sflow, the sFlow authors' own agent, does where it cannot split t
 status and the kind of interface come from ifconfig.
 
 It never ends on its own: a round that fails is said in the status and the system log, once while it
-lasts and again each hour, and the next round comes all the same.
+lasts and again each hour, and the next round comes all the same. One agent runs at a time: `run`
+holds /var/db/os-sflow/agent.lock, and a second one started by hand ends at once, so a collector gets
+one stream of sequence numbers from this firewall.
 """
 
 import errno
@@ -44,12 +46,17 @@ import settings                                                          # noqa:
 import sflow                                                             # noqa: E402
 
 try:
-    import syslog
+    import fcntl
 except ImportError:                                 # not on a firewall: the tests' machines
+    fcntl = None
+try:
+    import syslog
+except ImportError:
     syslog = None
 
 STATE_DIR = '/var/db/os-sflow'
 STATUS = STATE_DIR + '/status.json'
+LOCK = STATE_DIR + '/agent.lock'
 AGAIN = 3600            # seconds: a failure that lasts is said in the system log again after this
 
 
@@ -81,6 +88,20 @@ def error_text(exc):
     if code:
         return '%s: %s' % (errno.errorcode.get(code, str(code)), os.strerror(code))
     return exc.__class__.__name__
+
+
+def hold(path=LOCK):
+    """The agent's lock, held for as long as it runs - one agent at a time, so a collector gets one stream
+    of sequence numbers from this firewall, whoever started it - or None when another agent holds it."""
+    os.makedirs(os.path.dirname(path), mode=0o750, exist_ok=True)
+    handle = open(path, 'a')
+    if fcntl is not None:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            return None
+    return handle
 
 
 def write_json(path, data):
@@ -388,6 +409,14 @@ def main(argv):
             print(json.dumps({'error': {'at': int(time.time()), 'message': exc.__class__.__name__}}))
         return 0
     if command == 'run':
+        try:
+            held = hold(LOCK)
+        except OSError as exc:
+            log('its lock could not be taken: %s - not started' % error_text(exc), error=True)
+            return 1
+        if held is None:
+            log('another agent is running: this one ends', error=True)
+            return 1
         stop = []
 
         def ask_stop(number, frame):
@@ -399,6 +428,7 @@ def main(argv):
         log('started')
         serve(agent, lambda: bool(stop))
         log('stopped')
+        held.close()
         return 0
     print('usage: agent.py run | show', file=sys.stderr)
     return 2
