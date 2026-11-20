@@ -32,7 +32,7 @@
  "Send the counters of the interfaces chosen below to the collectors as sFlow version 5 counter samples, once each interval. Off by default. Counters only: no packet is sampled, and no port is put in promiscuous mode.",
  "Sent, each under the index a collector shows it by:",
  "Settings",
- "The address each datagram names as its agent's - a collector keeps this firewall's interfaces apart from another's by it. Automatic: the address this firewall sends from to the first collector. An interface: its first IPv4 address, else its first IPv6 one, never a CARP virtual address, so each firewall of a pair is its own agent. Where the datagrams go is not changed by it: they leave the way the firewall routes them.",
+ "The address each datagram names as its agent's - a collector files this firewall's interfaces under it, so it is best one that does not change. Automatic: the address this firewall sends from to the first collector it has a route to, which suits a collector reached over an interface whose address stays; where that is a WAN address given by DHCP or PPPoE, choose an interface whose address stays, or each new lease is a new agent to the collector. An interface: its first IPv4 address, else its first IPv6 one, never a CARP virtual address, so each firewall of a pair is its own agent. Where the datagrams go is not changed by it: they leave the way the firewall routes them.",
  "The interfaces whose counters are sent, each under its index, which the collector shows it by and this page lists. None chosen: every assigned interface, VLANs among them. os-xgs-npu's own links - the management link to the coprocessor and its inspector's port - are never sent.",
  "The same collector is there twice.",
  "Two collectors at most.",

@@ -16,6 +16,9 @@ oxp1: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> met
 	inet 198.51.100.1 netmask 0xffffff00 broadcast 198.51.100.255
 	inet6 fe80::ff:fe00:9%oxp1 prefixlen 64 scopeid 0x9
 	inet6 2001:db8:0:2::1 prefixlen 64 tentative
+	inet6 2001:db8:0:2:: prefixlen 64 anycast
+	inet6 2001:db8:0:2::3 prefixlen 64 deprecated
+	inet6 2001:db8:0:2:a:b:c:d prefixlen 64 autoconf temporary pltime 86400 vltime 604800
 	inet6 2001:db8:0:2::2 prefixlen 64
 	carp: MASTER vhid 1 advbase 1 advskew 0
 	media: Ethernet autoselect (1000baseT <half-duplex>)

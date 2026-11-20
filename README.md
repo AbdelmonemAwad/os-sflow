@@ -50,8 +50,13 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   same datagrams, of 1,400 bytes at most (the sFlow MIB's default); more interfaces than one datagram
   holds go in the next;
 - **the agent's address** - the address each datagram names as its agent's, which a collector keeps this
-  firewall's interfaces under: automatic, the address the firewall sends from to the first collector, or
-  an interface's own first address, never a CARP virtual one, so each firewall of a pair is its own agent;
+  firewall's interfaces under, so best one that does not change (the sFlow MIB asks it to be invariant):
+  automatic, the address the firewall sends from to the first collector it has a route to - each asked
+  in turn, and with a route to none the address found last - or an interface's own first address, never
+  a CARP virtual one, so each firewall of a pair is its own agent. Automatic suits a collector reached
+  over an interface whose address stays; where that is a WAN address from DHCP or PPPoE, choose an
+  interface whose address stays, or each new lease is a new agent to the collector. IPv6 addresses
+  that are temporary, deprecated or anycast are never taken;
 - **the sequence numbers** - each datagram's one more than the last; each interface's samples one more
   each round, started again at 1 where its counters are - an interface made again, or its index now
   another interface's - as the specification asks. Both start again at 1 when the agent does: Settings'

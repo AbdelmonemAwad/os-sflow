@@ -104,6 +104,17 @@ def hold(path=LOCK):
     return handle
 
 
+def source_address(family, address, port):
+    """The address this firewall sends from to address and port: a UDP socket connected there - which
+    asks the routing table and sends nothing - and its own name. OSError where there is no route."""
+    probe = socket.socket(socket.AF_INET if family == 4 else socket.AF_INET6, socket.SOCK_DGRAM)
+    try:
+        probe.connect((address, port))
+        return probe.getsockname()[0].split('%', 1)[0]
+    finally:
+        probe.close()
+
+
 def write_json(path, data):
     """Written whole or not at all: a new file beside the old, then renamed over it."""
     os.makedirs(os.path.dirname(path), mode=0o750, exist_ok=True)
@@ -120,13 +131,15 @@ class Agent:
     last counters, what was sent to each collector and how it went."""
 
     def __init__(self, config=None, project=settings.PROJECT, read=counters.read, clock=time.time,
-                 uptime=uptime_ms, status=STATUS):
+                 uptime=uptime_ms, status=STATUS, probe=source_address):
         self.config = config or settings.CONFIG
         self.project = project
         self.read = read
         self.clock = clock
         self.uptime = uptime
         self.status_path = status
+        self.probe = probe
+        self.found = None               # the agent's address Automatic found last in this run
         self.started = clock()
         self.sequence = 0               # the last datagram's sequence number
         self.sources = {}               # interface index -> {'device', 'sequence', 'last'}
@@ -239,8 +252,11 @@ class Agent:
     def agent_address(self, conf, views):
         """(the agent's address, how it was chosen). From Settings' interface: its first own IPv4
         address, else its first IPv6 one - never a CARP address. Automatic, or where that interface has
-        none: the address this firewall sends from to the first collector. None where neither is known:
-        the datagram then says so (address type 0)."""
+        none: the address this firewall sends from to the first collector it has a route to, each asked
+        in turn - so one with no route, an IPv6 collector on a firewall without IPv6 say, does not leave
+        the other's datagrams without an agent; with a route to none, the address found last in this
+        run, the agent's address being one a collector keys on. None where none was ever found: the
+        datagram then says so (address type 0)."""
         how = 'automatic'
         if conf['agent']:
             entry = next((i for i in conf['assigned'] if i['key'] == conf['agent']), None)
@@ -249,19 +265,15 @@ class Agent:
             if found:
                 return found, 'interface'
             how = 'automatic, the interface having no address'
-        if not conf['collectors']:
-            return None, how
-        first = conf['collectors'][0]
-        probe = None
-        try:
-            probe = socket.socket(socket.AF_INET if first['family'] == 4 else socket.AF_INET6, socket.SOCK_DGRAM)
-            probe.connect((first['address'], first['port']))
-            return probe.getsockname()[0].split('%', 1)[0], how
-        except OSError:
-            return None, how
-        finally:
-            if probe is not None:
-                probe.close()
+        for collector in conf['collectors']:
+            try:
+                self.found = self.probe(collector['family'], collector['address'], collector['port'])
+                return self.found, how
+            except OSError:
+                continue
+        if conf['collectors'] and self.found:
+            return self.found, how + ', the address last found: no collector has a route now'
+        return None, how
 
     def socket_for(self, family):
         sock = self.sockets.get(family)

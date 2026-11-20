@@ -237,8 +237,8 @@ check('ifconfig: the kinds - Ethernet, VLAN, lagg, loopback, other',
       [media[n]['type'] for n in ('oxp0', 'oxp1_vlan10', 'lagg0', 'lo0', 'pflog0')], [6, 135, 161, 24, 1])
 check('ifconfig: the interface\'s own addresses, a CARP one left out',
       (media['oxp1']['inet'], media['oxp0']['inet']), (['198.51.100.1'], ['192.0.2.1']))
-check('ifconfig: IPv6 without link-local or tentative ones', (media['oxp1']['inet6'], media['oxp0']['inet6']),
-      (['2001:db8:0:2::2'], ['2001:db8:0:1::1']))
+check('ifconfig: IPv6 without link-local, tentative, anycast, deprecated or temporary ones - an agent\'s address stays',
+      (media['oxp1']['inet6'], media['oxp0']['inet6']), (['2001:db8:0:2::2'], ['2001:db8:0:1::1']))
 check('the first address of a family', (counters.first_address(media['oxp1'], 4), counters.first_address(media['oxp1'], 6),
                                         counters.first_address(media['lagg0'], 4), counters.first_address(media['lo0'], 4),
                                         counters.first_address(None, 4)),
@@ -575,6 +575,43 @@ check('from an interface with no address: automatic, and said', (r['agent'], r['
       ('127.0.0.1', 'automatic, the interface having no address'))
 one.take()
 check('no collector: no address', box.agent_address(settings.read(config(collectors=''), PROJECT), {}), (None, 'automatic'))
+
+
+def routes(table):
+    """The source address towards each collector this firewall has a route to; none to the others."""
+    def probe(family, address, port):
+        if address in table:
+            return table[address]
+        raise OSError(errno.ENETUNREACH, os.strerror(errno.ENETUNREACH))
+    return probe
+
+
+def agent_of(status):
+    return decode(bytes.fromhex(status['preview'][0]['hex']))['agent']
+
+
+order = agent.Agent(config=config(path=os.path.join(work, 'order.xml'), collectors='[2001:db8::10]:6343,' + one.text),
+                    project=PROJECT, read=reading(), clock=clock, uptime=lambda: 1, status=os.path.join(work, 'order.json'),
+                    probe=routes({'127.0.0.1': '127.0.0.1'}))
+r = order.round(send=False)
+check('automatic, no route to the first collector: the address towards the second, in the datagrams of both',
+      (r['agent'], agent_of(r)), ('127.0.0.1', '127.0.0.1'))
+order.probe = routes({})
+r = order.round(send=False)
+check('a route to no collector: the address last found, not an agent of type 0',
+      (r['agent'], r['how'], agent_of(r)), ('127.0.0.1', 'automatic, the address last found: no collector has a route now',
+                                            '127.0.0.1'))
+order.probe = routes({'127.0.0.1': '127.0.0.1', '2001:db8::10': '2001:db8:0:1::1'})
+r = order.round(send=False)
+check('both with a route: the first collector\'s', (r['agent'], agent_of(r)), ('2001:db8:0:1::1', '2001:db8:0:1::1'))
+order.config = config(path=os.path.join(work, 'order.xml'), collectors=one.text + ',[2001:db8::10]:6343')
+r = order.round(send=False)
+check('the other order: the first collector\'s again', r['agent'], '127.0.0.1')
+never = agent.Agent(config=os.path.join(work, 'order.xml'), project=PROJECT, read=reading(), clock=clock, uptime=lambda: 1,
+                    status=os.path.join(work, 'never.json'), probe=routes({}))
+r = never.round(send=False)
+check('a route to none, and none found before: the datagram says it has no agent address (type 0)',
+      (r['agent'], agent_of(r)), (None, None))
 
 # the status file
 box.config = config(collectors=one.text)

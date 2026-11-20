@@ -134,7 +134,9 @@ def parse_ifconfig(text):
     """{name: {'flags', 'up', 'running', 'promisc', 'active', 'speed', 'duplex', 'status', 'type',
     'inet', 'inet6'}} from `ifconfig -a`. 'status' is ifconfig's word - active, no carrier - or None
     where it prints none; 'inet' and 'inet6' are the interface's own addresses in order, a CARP virtual
-    address (vhid) left out, and IPv6 ones that are link-local, tentative, duplicated or detached too."""
+    address (vhid) left out, and IPv6 ones that are link-local, tentative, duplicated or detached too,
+    and those deprecated, temporary (RFC 4941's privacy addresses) or anycast: an agent's address is to
+    stay as it is and be this firewall's alone, and those go or are shared."""
     out = {}
     current = None
     marks = {}
@@ -174,7 +176,8 @@ def parse_ifconfig(text):
         elif body.startswith('inet6 '):
             words = body.split()
             address = words[1].split('%', 1)[0] if len(words) > 1 else ''
-            if (not address or 'vhid' in words or {'tentative', 'duplicated', 'detached'} & set(words)
+            if (not address or 'vhid' in words
+                    or {'tentative', 'duplicated', 'detached', 'deprecated', 'temporary', 'anycast'} & set(words)
                     or address.lower().startswith('fe80:')):
                 continue
             current['inet6'].append(address)
