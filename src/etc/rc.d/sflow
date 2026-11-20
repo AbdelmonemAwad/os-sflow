@@ -1,0 +1,123 @@
+#!/bin/sh
+# Copyright (C) 2026 Abdelmonem Awad <eg2@live.com>. BSD 2-Clause License.
+
+# PROVIDE: sflow
+# REQUIRE: LOGIN
+# KEYWORD: shutdown
+
+#
+# The sFlow agent: agent.py run, supervised by daemon(8), which starts it again ten seconds after it
+# ends unasked. It reads the interfaces' counters and sends them to the collectors; it stands in no
+# connection's way and changes nothing on the firewall.
+#
+# Whether it runs is config.xml's setting, enabled - off by default - read by
+# plugins.inc.d/sflow.inc at boot and by the page's Apply. configd calls this script with the "one"
+# prefix, so rc.conf's switch is not asked: one place decides, not two that can disagree.
+#
+# rc.subr is given no pidfile and no procname: the process daemon(8) runs is python, and a procname
+# would match a sibling plugin's python too. What is running is read from the two pidfiles here, and
+# believed only when the process behind each is ours - os-useridentity's collector is run the same way.
+
+. /etc/rc.subr
+
+name="sflow"
+rcvar=sflow_enable
+
+load_rc_config $name
+
+: ${sflow_enable:="NO"}
+
+sflow_script="/usr/local/opnsense/scripts/sflow/agent.py"
+sflow_pid="/var/run/sflow.pid"
+sflow_super="/var/run/sflow.daemon.pid"
+
+start_cmd="sflow_start"
+stop_cmd="sflow_stop"
+status_cmd="sflow_status"
+
+# The pid in the file $1 when it is alive and is ours - the agent, or daemon(8) supervising it.
+# daemon(8) writes a pid with no newline, so read's status is not asked: the value decides.
+sflow_pidof()
+{
+	local _pid _junk
+
+	[ -s "$1" ] || return 0
+	read _pid _junk < "$1" 2> /dev/null
+	case "${_pid}" in
+	''|*[!0-9]*)	return 0 ;;
+	esac
+	[ "${_pid}" -gt 1 ] 2> /dev/null || return 0
+	kill -0 "${_pid}" 2> /dev/null || return 0
+	case "$(ps -ww -o args= -p "${_pid}" 2> /dev/null)" in
+	*"${sflow_script} run"*|"daemon: ${name}["*)	echo "${_pid}" ;;
+	esac
+	return 0
+}
+
+sflow_start()
+{
+	local _pid
+
+	_pid=$(sflow_pidof "${sflow_super}")
+	[ -n "${_pid}" ] || _pid=$(sflow_pidof "${sflow_pid}")
+	if [ -n "${_pid}" ]; then
+		echo "${name} is already running as pid ${_pid}."
+		return 0
+	fi
+	if [ ! -x "${sflow_script}" ]; then
+		warn "${name}: ${sflow_script} is missing"
+		return 1
+	fi
+	install -d -o root -g wheel -m 0750 /var/db/os-sflow || return 1
+	echo "Starting ${name}."
+	/usr/sbin/daemon -f -R 10 -t "${name}" -P "${sflow_super}" -p "${sflow_pid}" \
+	    "${sflow_script}" run
+}
+
+sflow_stop()
+{
+	local _super _pid _left _waited _p
+
+	_super=$(sflow_pidof "${sflow_super}")
+	_pid=$(sflow_pidof "${sflow_pid}")
+	if [ -z "${_super}${_pid}" ]; then
+		echo "${name} is not running."
+		return 0
+	fi
+	echo "Stopping ${name}."
+	# daemon(8) passes SIGTERM on to the agent, which ends within a second
+	kill -TERM ${_super:-${_pid}} 2> /dev/null
+	_waited=0
+	while :; do
+		_left=
+		for _p in ${_super} ${_pid}; do
+			kill -0 "${_p}" 2> /dev/null && _left="${_left} ${_p}"
+		done
+		[ -n "${_left}" ] || break
+		if [ ${_waited} -ge 50 ]; then
+			warn "${name}: pid${_left} would not stop within 10 seconds"
+			kill -KILL ${_left} 2> /dev/null
+			break
+		fi
+		sleep 0.2
+		_waited=$((_waited + 1))
+	done
+	rm -f "${sflow_pid}" "${sflow_super}"
+	return 0
+}
+
+# OPNsense reads this line, looking for "not running" before "is running".
+sflow_status()
+{
+	local _pid
+
+	_pid=$(sflow_pidof "${sflow_pid}")
+	if [ -n "${_pid}" ]; then
+		echo "${name} is running as pid ${_pid}."
+		return 0
+	fi
+	echo "${name} is not running."
+	return 1
+}
+
+run_rc_command "$1"
