@@ -9,7 +9,9 @@ point 1): no packet is sampled and nothing is captured, so no port is put in pro
 point 9).
 
     agent.py run [--service]    the agent: a round at once, then one each interval, until SIGTERM;
-                                --service as rc.d/sflow starts it under daemon(8)
+                                --service as rc.d/sflow starts it under daemon(8). SIGHUP (Settings'
+                                Apply, rc.d/sflow reload): config.xml read again and a round at once,
+                                the sequence numbers going on
     agent.py show               one round as JSON, nothing sent and nothing logged: what the collectors
                                 would be given now
 
@@ -230,6 +232,12 @@ class Agent:
     def interval(self):
         return (self.conf or {}).get('interval') or settings.INTERVAL
 
+    def reload(self):
+        """Settings' Apply (a SIGHUP): config.xml read again at the next round, whatever its time and
+        size say. The sequence numbers go on - an agent started again would start them at 1, which a
+        collector takes for every counter reset."""
+        self.stamp = None
+
     # -- the system log, once while a thing lasts ----------------------------------------------------
 
     def note(self, message, error=False):
@@ -446,9 +454,11 @@ class Agent:
             self.say('status', 'its status could not be written: %s' % error_text(exc))
 
 
-def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic):
+def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic, woken=lambda: False):
     """A round at once, then one each interval, until stopped() says so; a round that fails ends
-    nothing. Each wait sleeps, a second at most at a time, so a stop is taken within a second."""
+    nothing. Each wait sleeps, a second at most at a time, so a stop is taken within a second - and so
+    is woken(), Settings' Apply: config.xml read again and a round at once, the next an interval
+    after it."""
     due = monotonic()
     while not stopped():
         try:
@@ -463,10 +473,32 @@ def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic):
         if due <= now:
             due = now + agent.interval()
         while not stopped():
+            if woken():
+                agent.reload()
+                due = monotonic()
+                break
             left = due - monotonic()
             if left <= 0:
                 break
             sleep(min(1.0, left))
+
+
+def listen():
+    """([SIGTERM or SIGINT taken], [SIGHUP taken]): a stop, and Settings' Apply (rc.d/sflow reload) -
+    each kept until the loop looks, within a second."""
+    stop, again = [], []
+    signal.signal(signal.SIGTERM, lambda number, frame: stop.append(number))
+    signal.signal(signal.SIGINT, lambda number, frame: stop.append(number))
+    signal.signal(signal.SIGHUP, lambda number, frame: again.append(number))
+    return stop, again
+
+
+def woke(again):
+    """Whether a SIGHUP came since the loop last looked; taken once."""
+    if not again:
+        return False
+    del again[:]
+    return True
 
 
 def main(argv):
@@ -478,19 +510,14 @@ def main(argv):
             print(json.dumps({'error': {'at': int(time.time()), 'message': exc.__class__.__name__}}))
         return 0
     if command == 'run':
-        stop = []
-
-        def ask_stop(number, frame):
-            stop.append(number)
-
-        signal.signal(signal.SIGTERM, ask_stop)
-        signal.signal(signal.SIGINT, ask_stop)
+        stop, again = listen()
         held = take_lock(LOCK, '--service' in argv[2:], lambda: bool(stop))
         if held is None:
             return 0 if stop else 1
+        del again[:]
         agent = Agent()
         log('started')
-        serve(agent, lambda: bool(stop))
+        serve(agent, lambda: bool(stop), woken=lambda: woke(again))
         log('stopped')
         held.close()
         return 0

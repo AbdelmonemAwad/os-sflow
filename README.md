@@ -59,8 +59,10 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   that are temporary, deprecated or anycast are never taken;
 - **the sequence numbers** - each datagram's one more than the last; each interface's samples one more
   each round, started again at 1 where its counters are - an interface made again, or its index now
-  another interface's - as the specification asks. Both start again at 1 when the agent does: Settings'
-  Apply, an update, a boot;
+  another interface's - as the specification asks. Settings' Apply keeps them going: it asks the running
+  agent (SIGHUP) to read config.xml again and send a round at once, where a restart would start them at
+  1, which a collector takes for every counter reset. They start again at 1 when the agent does: an
+  update, a boot, a restart from System: Services;
 - **the agent** - a small Python program of the plugin's own, `agent.py`, under daemon(8) as the
   firewall's service `sflow`, started at boot while it is on, one at a time (a lock, so a collector gets
   one stream from this firewall: one started from a shell beside the service ends at once, and the
@@ -189,9 +191,9 @@ sh install/install.sh
 
 It checks the PHP with `php -l` and the Python with `py_compile` before anything is copied, copies
 `src/` onto `/usr/local`, puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, Reporting
-without), and does what the page's Apply does: nothing is sent until sFlow is turned on in Settings
-with a collector. Safe to run again: the settings in config.xml are kept, and an agent that runs is
-started again on the new code.
+without), and stops the agent, or starts it again where sFlow is on: nothing is sent until sFlow is
+turned on in Settings with a collector. Safe to run again: the settings in config.xml are kept, and an
+agent that runs is started again on the new code, its sequence numbers from 1.
 
 `sh install/uninstall.sh` stops the agent and removes its files, its menu entry and what it last did.
 The settings stay in config.xml.

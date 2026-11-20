@@ -151,7 +151,8 @@ namespace {
     Sflow::$enabled = '1';
     fresh();
     $got = $service->reconfigureAction();
-    check(Backend::$asked === ['sflow restart', 'sflow status'], 'Apply, on: the agent started again, then the status');
+    check(Backend::$asked === ['sflow reload', 'sflow status'],
+          'Apply, on: the agent asked to read its settings again - started where it is not running - then the status');
     check($got['status'] === 'ok' && $got['enabled'] === true && $got['state'] === 'sending', 'Apply, on: what the page shows');
     Sflow::$enabled = '0';
     fresh();
@@ -170,7 +171,8 @@ namespace {
     /* every configd action the API asks for is the plugin's */
     $actions = file_get_contents(dirname(__DIR__) . '/src/opnsense/service/conf/actions.d/actions_sflow.conf');
     preg_match_all('/^\[(\w+)\]$/m', $actions, $found);
-    check($found[1] === ['status', 'start', 'stop', 'restart'], 'configd: status, start, stop, restart, the API\'s and the service\'s');
+    check($found[1] === ['status', 'start', 'stop', 'restart', 'reload'],
+          'configd: status, start, stop, restart and reload, the API\'s and the service\'s');
 
     echo $failed ? "$failed of $checks checks failed\n" : "$checks checks passed\n";
     exit($failed ? 1 : 0);

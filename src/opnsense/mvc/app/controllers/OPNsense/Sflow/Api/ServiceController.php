@@ -32,8 +32,10 @@ class ServiceController extends ApiControllerBase
     }
 
     /**
-     * The settings saved put into the firewall: on, the agent started again, so its first round with
-     * them is now and not at the next interval; off, the agent stopped. Then what the page shows.
+     * The settings saved put into the firewall: on, the running agent asked to read them again and send
+     * a round at once - its sequence numbers going on, where a restart would start them at 1, which a
+     * collector takes for every counter reset - or the agent started; off, the agent stopped. Then what
+     * the page shows.
      */
     public function reconfigureAction()
     {
@@ -41,7 +43,7 @@ class ServiceController extends ApiControllerBase
             return ['status' => 'failed'];
         }
         $on = (string)(new Sflow())->general->enabled === '1';
-        (new Backend())->configdRun($on ? 'sflow restart' : 'sflow stop');
+        (new Backend())->configdRun($on ? 'sflow reload' : 'sflow stop');
         $result = $this->json('status');
         $result['status'] = 'ok';
         $result['enabled'] = $on;

@@ -54,8 +54,8 @@ rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cac
     /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json
 find /var/lib/php/cache -maxdepth 1 -iname '*_views_opnsense_sflow_*' -delete 2> /dev/null || true
 
-# What the page's Apply does: on, the agent started again, so it runs the code just copied; off, it
-# is stopped.
+# On, the agent started again - not only asked to read its settings again, as the page's Apply does -
+# so it runs the code just copied; off, it is stopped.
 if python3 /usr/local/opnsense/scripts/sflow/settings.py enabled 2> /dev/null | grep -q '"enabled": true'; then
     configctl sflow restart > /dev/null 2>&1 || true
     STATE="sending"

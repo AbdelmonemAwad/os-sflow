@@ -25,6 +25,7 @@ action the scripts ask for in the plugin's actions file.
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -45,7 +46,7 @@ SHARE = '/usr/local/share/os-sflow'
 # rc.subr as far as rc.d/sflow asks it
 RC_SUBR = ('load_rc_config() { :; }\nwarn() { echo "${name}: WARNING: $*" >&2; }\n'
            'run_rc_command() {\n\tcase "$1" in\n\t*start) ${start_cmd} ;;\n\t*stop) ${stop_cmd} ;;\n'
-           '\t*status) ${status_cmd} ;;\n\tesac\n}\n')
+           '\t*status) ${status_cmd} ;;\n\t*reload) ${reload_cmd} ;;\n\tesac\n}\n')
 CACHES = ['/var/lib/php/tmp/opnsense_menu_cache.xml', '/var/lib/php/tmp/opnsense_acl_cache.json',
           '/tmp/opnsense_menu_cache.xml', '/tmp/opnsense_acl_cache.json']
 COMPILED = ['/var/lib/php/cache/_usr_local_opnsense_mvc_app_views_OPNsense_Sflow_index.volt.php',
@@ -276,6 +277,25 @@ with tempfile.TemporaryDirectory() as tmp:
     check('rc.d/sflow onestop, the agent running: stopped, its pidfiles taken away',
           (rc, out.strip(), daemon.poll() is not None, os.path.exists(run_dir + '/sflow.daemon.pid')),
           (0, 'Stopping sflow.', True, False))
+    # Settings' Apply: nothing running - the agent started; the agent running - a SIGHUP to it, no other
+    box.forget()
+    rc, out = box.sh(box.fake + RC, 'onereload')
+    check('rc.d/sflow onereload, nothing running: the agent started under daemon(8)',
+          (rc, box.called()), (0, ['daemon -f -R 10 -t sflow -P %s/sflow.daemon.pid -p %s/sflow.pid '
+                                   '%s/usr/local/opnsense/scripts/sflow/agent.py run --service' % (run_dir, run_dir, box.fake)]))
+    agent_args = ['%s/usr/local/opnsense/scripts/sflow/agent.py run --service' % box.fake, '60']
+    running = subprocess.Popen(agent_args, executable=shutil.which('sleep'))
+    box.write(run_dir + '/sflow.pid', str(running.pid))
+    box.forget()
+    rc, out = box.sh(box.fake + RC, 'onereload')
+    try:
+        ended = running.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        running.kill()
+        ended = None
+    check('rc.d/sflow onereload, the agent running: a SIGHUP to the agent itself, nothing started',
+          (rc, out.strip(), ended, box.called()), (0, 'Reloading sflow.', -signal.SIGHUP, []))
+    os.remove(run_dir + '/sflow.pid')
     box.write(run_dir + '/sflow.pid', '1')
     rc, out = box.sh(box.fake + RC, 'onestatus')
     check('rc.d/sflow status: a pidfile naming a process that is not the agent is not believed',
@@ -372,7 +392,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # the page's API asks through its json(), which puts 'sflow ' before the action
         asked |= set(re.findall(r"\$this->json\('(\w+)'\)", text))
     check('every configd action asked for is there', sorted(a for a in asked if '[%s]' % a not in actions), [])
-    check('and the ones asked for', sorted(asked), ['restart', 'start', 'status', 'stop'])
+    check('and the ones asked for', sorted(asked), ['reload', 'restart', 'start', 'status', 'stop'])
 
 print('%d of %d checks failed' % (failures, checks) if failures else '%d checks passed' % checks)
 sys.exit(1 if failures else 0)

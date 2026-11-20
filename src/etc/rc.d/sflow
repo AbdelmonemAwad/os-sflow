@@ -34,6 +34,8 @@ sflow_super="/var/run/sflow.daemon.pid"
 start_cmd="sflow_start"
 stop_cmd="sflow_stop"
 status_cmd="sflow_status"
+reload_cmd="sflow_reload"
+extra_commands="reload"
 
 # The pid in the file $1 when it is alive and is ours - the agent, or daemon(8) supervising it.
 # daemon(8) writes a pid with no newline, so read's status is not asked: the value decides.
@@ -106,6 +108,22 @@ sflow_stop()
 	done
 	rm -f "${sflow_pid}" "${sflow_super}"
 	return 0
+}
+
+# Settings' Apply: a running agent asked to read config.xml again and send a round at once, by SIGHUP
+# to the agent itself - daemon(8) passes TERM on, not HUP. Its sequence numbers go on: a restart would
+# start them at 1, which a collector takes for every counter reset. An agent not running is started.
+sflow_reload()
+{
+	local _pid
+
+	_pid=$(sflow_pidof "${sflow_pid}")
+	if [ -z "${_pid}" ]; then
+		sflow_start
+		return $?
+	fi
+	echo "Reloading ${name}."
+	kill -HUP "${_pid}"
 }
 
 # OPNsense reads this line, looking for "not running" before "is running".

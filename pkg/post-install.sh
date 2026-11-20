@@ -37,8 +37,9 @@ fi
 # The page as PHP compiled it, so an upgrade is shown at once.
 find /var/lib/php/cache -maxdepth 1 -iname '*_views_opnsense_sflow_*' -delete 2> /dev/null || true
 
-# The page's Apply, as install/install.sh does it: off by default, so on a first install the agent is
-# only asked to stop; on an upgrade with sFlow on, it is started again, so it runs the new code.
+# As install/install.sh does it: off by default, so on a first install the agent is only asked to stop;
+# on an upgrade with sFlow on, it is started again - not only asked to read its settings again, as the
+# page's Apply does - so it runs the new code.
 STATE=
 if [ -f /usr/local/sbin/configctl ]; then
 	if /usr/local/bin/python3 /usr/local/opnsense/scripts/sflow/settings.py enabled 2> /dev/null | grep -q '"enabled": true'; then

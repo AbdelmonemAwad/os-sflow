@@ -35,6 +35,7 @@ import stat
 import struct
 import sys
 import tempfile
+import time
 from contextlib import redirect_stdout
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -650,6 +651,7 @@ class Loop:
         self.rounds = []
         self.left = rounds
         self.fail_at = fail_at
+        self.reloads = []
 
     def monotonic(self):
         return self.now
@@ -679,6 +681,9 @@ class Counting:
     def keep(self, status):
         self.kept.append(status)
 
+    def reload(self):
+        self.loop.reloads.append(self.loop.now)
+
     def say(self, key, message, error=True):
         said.append((message, error))
 
@@ -695,10 +700,51 @@ loop = Loop(100)
 stop_at = [2.5]
 agent.serve(Counting(loop), lambda: loop.now >= stop_at[0], sleep=loop.sleep, monotonic=loop.monotonic)
 check('a stop asked mid-wait is taken within a second', (loop.rounds, loop.now <= stop_at[0] + 1.0), ([0.0], True))
+loop = Loop(4)
+wake_at = [25.0]
+
+
+def woken():
+    if wake_at and loop.now >= wake_at[0]:
+        del wake_at[:]
+        return True
+    return False
+
+
+agent.serve(Counting(loop), lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.monotonic, woken=woken)
+check('Settings\' Apply in a wait: config.xml read again and a round at once, the next an interval after it',
+      (loop.rounds, loop.reloads), ([0.0, 20.0, 25.0, 45.0], [25.0]))
 check('uptime: milliseconds, 32 bits', 0 <= agent.uptime_ms() <= ALL32, True)
 check('an error said by its name and the system\'s words', (agent.error_text(OSError(errno.ECONNREFUSED, 'x')),
                                                            agent.error_text(RuntimeError())),
       ('ECONNREFUSED: %s' % os.strerror(errno.ECONNREFUSED), 'RuntimeError'))
+
+# Settings' Apply on a running agent: config.xml read again even where its time and size say nothing
+# changed, and the sequence numbers going on
+same = config(path=os.path.join(work, 'hup.xml'), collectors=one.text, interval='20')
+hup = agent.Agent(config=same, project=PROJECT, read=reading(), clock=clock, uptime=lambda: 1,
+                  status=os.path.join(work, 'hup.json'), probe=routes({'127.0.0.1': '127.0.0.1'}))
+before = hup.round(send=False)
+info = os.stat(same)
+config(path=same, collectors=one.text, interval='30')
+os.utime(same, ns=(info.st_atime_ns, info.st_mtime_ns))
+unseen = hup.round(send=False)
+hup.reload()
+seen = hup.round(send=False)
+check('reload: config.xml read again though its time and size are as they were, the datagrams numbered on',
+      ([r['interval'] for r in (before, unseen, seen)], [r['sequence'] for r in (before, unseen, seen)]),
+      ([20, 20, 30], [1, 2, 3]))
+handlers = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+stop, again = agent.listen()
+os.kill(os.getpid(), signal.SIGHUP)
+for _ in range(100):
+    if again:
+        break
+    time.sleep(0.01)
+check('a SIGHUP is Settings\' Apply: taken once by the loop, and no stop', (agent.woke(again), agent.woke(again), stop),
+      (True, False, []))
+for number, handler in handlers.items():
+    signal.signal(number, handler)
 
 # --- the page's status --------------------------------------------------------------------------------------
 
