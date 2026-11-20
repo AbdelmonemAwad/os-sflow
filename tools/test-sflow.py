@@ -625,10 +625,17 @@ check('the status file: written whole, 0640, in a directory the agent makes',
 # the show command: one round, nothing sent
 quiet = agent.Agent(config=config(collectors=one.text), project=PROJECT, read=reading(), clock=clock, uptime=lambda: 5,
                     status=os.path.join(work, 'show.json'))
+del said[:]
 shown = quiet.round(send=False)
 check('show: the datagram it would send, sent nowhere and kept nowhere',
       (one.take(0.2), len(shown['preview']), decode(bytes.fromhex(shown['preview'][0]['hex']))['sequence'],
        os.path.exists(os.path.join(work, 'show.json'))), ([], 1, 1, False))
+check('show: nothing in the system log - not what is sent, not the interface not found', said, [])
+quiet.read = failing
+quiet.round(send=False)
+quiet.config = os.path.join(work, 'none.xml')
+quiet.round(send=False)
+check('show with netstat failing, then config.xml unreadable: nothing in the system log either', said, [])
 
 # --- the loop -----------------------------------------------------------------------------------------------
 

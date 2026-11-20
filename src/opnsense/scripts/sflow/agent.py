@@ -153,6 +153,7 @@ class Agent:
         self.sent = 0
         self.missing = None
         self.summary = None
+        self.muted = False              # a round that sends nothing writes nothing to the system log
 
     # -- the settings ------------------------------------------------------------------------------
 
@@ -172,10 +173,10 @@ class Agent:
                             tuple(i['key'] for i in send))
             if self.summary != before and self.conf['read']:
                 if self.conf['enabled'] and self.conf['collectors']:
-                    log('every %d s, the counters of %d interface(s) to %s' % (
+                    self.note('every %d s, the counters of %d interface(s) to %s' % (
                         self.conf['interval'], len(send), ', '.join(c['text'] for c in self.conf['collectors'])))
                 elif self.conf['enabled']:
-                    log('on, with no collector to send to: nothing is sent')
+                    self.note('on, with no collector to send to: nothing is sent')
         return self.conf
 
     def interval(self):
@@ -183,17 +184,23 @@ class Agent:
 
     # -- the system log, once while a thing lasts ----------------------------------------------------
 
+    def note(self, message, error=False):
+        """A line in the system log - none from a round that sends nothing (agent.py show), which would
+        read there as what the service did."""
+        if not self.muted:
+            log(message, error)
+
     def say(self, key, message, error=True):
         """Said in the system log when new, an hour after it last was, or when the clock went back."""
         now = self.clock()
         last = self.said.get(key)
         if last is None or now - last >= AGAIN or now < last:
-            log(message, error)
+            self.note(message, error)
             self.said[key] = now
 
     def clear(self, key, message):
         if self.said.pop(key, None) is not None:
-            log(message)
+            self.note(message)
 
     # -- what is sent ----------------------------------------------------------------------------------
 
@@ -231,7 +238,7 @@ class Agent:
         source = self.sources.get(index)
         if source is not None and (source['device'] != entry['device'] or any(
                 now is not None and then is not None and now < then for now, then in zip(last, source['last']))):
-            log('%s: its counters started again, and so does its sample sequence' % entry['device'])
+            self.note('%s: its counters started again, and so does its sample sequence' % entry['device'])
             source = None
         if source is None:
             source = {'device': entry['device'], 'sequence': 0, 'last': last}
@@ -322,7 +329,9 @@ class Agent:
     # -- one round -------------------------------------------------------------------------------------
 
     def round(self, send=True):
-        """Read, build and (with send) send one round; what happened, as the status file has it."""
+        """Read, build and (with send) send one round; what happened, as the status file has it. A round
+        that does not send - agent.py show - says nothing in the system log."""
+        self.muted = not send
         now = self.clock()
         self.rounds += 1
         conf = self.settings()
@@ -365,7 +374,7 @@ class Agent:
         missing = tuple(sorted(i['key'] for i in left))
         if missing != self.missing:
             if missing:
-                log('not found to send: %s' % ', '.join('%s (%s)' % (i['key'], i['device'] or '-') for i in left))
+                self.note('not found to send: %s' % ', '.join('%s (%s)' % (i['key'], i['device'] or '-') for i in left))
             self.missing = missing
         status['agent'], status['how'] = self.agent_address(conf, self.views)
         grams = sflow.datagrams(status['agent'], (self.sequence + 1) & sflow.UNKNOWN32, self.uptime(), samples)
