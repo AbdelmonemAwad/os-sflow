@@ -1,0 +1,425 @@
+#!/usr/bin/env node
+/*
+ * SPDX-License-Identifier: BSD-2-Clause
+ * Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+ *
+ * The page's script (views/OPNsense/Sflow/index.volt), run under node: taken out of the template as
+ * OPNsense would compile it in English - each lang._('...') the English it stands for - and run against
+ * os-configaudit's small stand-in of jQuery that builds elements and writes them out as HTML, with
+ * stand-ins for OPNsense's own page functions (ajaxGet, ajaxCall, mapDataToFormUI, saveFormToEndpoint,
+ * formatTokenizersUI) and for the timer.
+ *
+ * What is checked: the four cards before a reading, for each state of the agent - off, no collector,
+ * not running, late, sending - with the collectors' counts and failures, the interfaces as chosen or
+ * all and those not found, the last round and its error; the fifth card where os-xgs-npu is installed
+ * and its Count hardware traffic on the interfaces is off, and not otherwise; the lines under the
+ * cards - os-xgs-npu's or not, the interfaces sent under their index, those not found, the collectors
+ * left out, a collector's error - every value written as text, so markup in one is shown and never run;
+ * an answer that cannot be read; Apply, saved first, then the agent, the cards drawn from its answer and
+ * read again a moment after.
+ *
+ *   node tools/test-page.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.dirname(__dirname);
+const VOLT = path.join(ROOT, 'src/opnsense/mvc/app/views/OPNsense/Sflow/index.volt');
+
+let failed = 0;
+let checks = 0;
+
+function check(name, got, want) {
+    checks++;
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    if (!ok) {
+        failed++;
+        console.log('FAIL ' + name + ' - got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want));
+    } else {
+        console.log('ok   ' + name);
+    }
+}
+
+/* --- the script, as the template compiles it in English --------------------------------------------- */
+
+const volt = fs.readFileSync(VOLT, 'utf8');
+let script = volt.split('<script>')[1].split('</script>')[0].replace(/\{#[\s\S]*?#\}/g, '');
+const BS = String.fromCharCode(92);
+/* Volt escapes what lang._() gives as HTML: an apostrophe comes out as &#039; - so does this */
+script = script.replace(/\{\{\s*lang\._\('((?:[^'\\]|\\.)*)'\)\s*\}\}/g, function (all, text) {
+    return text.split(BS + "'").join('&#039;').split('"').join('&quot;');
+});
+check('the script: no Volt left in it once compiled', script.indexOf('{{'), -1);
+
+/* --- a small jQuery ---------------------------------------------------------------------------------- */
+
+function escape(text) {
+    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function unescape(text) {
+    return String(text).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;/g, "'")
+        .replace(/&amp;/g, '&');
+}
+
+class Node {
+    constructor(tag, classes) {
+        this.tag = tag;
+        this.attrs = {};
+        this.classes = classes ? classes.split(/\s+/).filter(Boolean) : [];
+        this.children = [];
+        this.raw = null;
+        this.shown = true;
+        this.props = {};
+        this.handlers = {};
+    }
+
+    get text() {
+        if (this.raw !== null) {
+            /* a textarea's content is text, markup and all, as a browser parses it */
+            return unescape(this.tag === 'textarea' ? this.raw : this.raw.replace(/<[^>]*>/g, ''));
+        }
+        return this.children.map(c => (typeof c === 'string' ? c : c.text)).join('');
+    }
+
+    get inner() {
+        if (this.raw !== null) {
+            return this.raw;
+        }
+        return this.children.map(c => (typeof c === 'string' ? escape(c) : c.outer)).join('');
+    }
+
+    get outer() {
+        let attrs = '';
+        if (this.classes.length) {
+            attrs += ' class="' + escape(this.classes.join(' ')) + '"';
+        }
+        for (const [k, v] of Object.entries(this.attrs)) {
+            attrs += ' ' + k + '="' + escape(v) + '"';
+        }
+        return '<' + this.tag + attrs + '>' + this.inner + '</' + this.tag + '>';
+    }
+}
+
+const byId = {};
+
+function element(id) {
+    return (byId[id] = byId[id] || new Node('div'));
+}
+
+function wrap(nodes) {
+    const w = {
+        nodes: nodes,
+        addClass(c) {
+            nodes.forEach(n => String(c).split(/\s+/).filter(Boolean).forEach(x => n.classes.includes(x) || n.classes.push(x)));
+            return w;
+        },
+        removeClass(c) {
+            nodes.forEach(n => (n.classes = n.classes.filter(x => !String(c).split(/\s+/).includes(x))));
+            return w;
+        },
+        append(child) {
+            nodes.forEach(n => {
+                n.raw = null;
+                (child && child.nodes ? child.nodes : [child]).forEach(c => n.children.push(c));
+            });
+            return w;
+        },
+        empty() {
+            nodes.forEach(n => {
+                n.children = [];
+                n.raw = null;
+            });
+            return w;
+        },
+        text(value) {
+            if (value === undefined) {
+                return nodes.map(n => n.text).join('');
+            }
+            nodes.forEach(n => {
+                n.raw = null;
+                n.children = [String(value)];
+            });
+            return w;
+        },
+        html(value) {
+            if (value === undefined) {
+                return nodes.length ? nodes[0].inner : '';
+            }
+            nodes.forEach(n => {
+                n.children = [];
+                n.raw = String(value);
+            });
+            return w;
+        },
+        attr(name, value) {
+            if (value === undefined) {
+                return nodes.length ? nodes[0].attrs[name] : undefined;
+            }
+            nodes.forEach(n => (n.attrs[name] = String(value)));
+            return w;
+        },
+        prop(name, value) {
+            if (name === 'outerHTML') {
+                return nodes.length ? nodes[0].outer : '';
+            }
+            if (value === undefined) {
+                return nodes.length ? nodes[0].props[name] : undefined;
+            }
+            nodes.forEach(n => (n.props[name] = value));
+            return w;
+        },
+        toggle(on) {
+            nodes.forEach(n => (n.shown = !!on));
+            return w;
+        },
+        show() {
+            return w.toggle(true);
+        },
+        hide() {
+            return w.toggle(false);
+        },
+        click(fn) {
+            nodes.forEach(n => (n.handlers.click = fn));
+            return w;
+        },
+        on(event, fn) {
+            nodes.forEach(n => (n.handlers[event] = fn));
+            return w;
+        },
+        tab() {
+            return w;
+        },
+        selectpicker() {
+            return w;
+        },
+        UIBootgrid(options) {
+            nodes.forEach(n => (n.grid = options));
+            return w;
+        },
+        bootgrid(what) {
+            nodes.forEach(n => (n.reloads = (n.reloads || 0) + (what === 'reload' ? 1 : 0)));
+            return w;
+        }
+    };
+    return w;
+}
+
+let ready = null;
+
+function $(what) {
+    if (typeof what === 'function') {
+        ready = what;
+        return;
+    }
+    if (what && what.nodes) {
+        return what;
+    }
+    if (what && what.tagName) {
+        return wrap([what.node]);
+    }
+    if (what === document) {
+        return {ready: fn => (ready = fn)};
+    }
+    const made = /^<(\w+)(?:\s+class="([^"]*)")?\s*\/?>$/.exec(String(what));
+    if (made) {
+        return wrap([new Node(made[1], made[2])]);
+    }
+    if (/^#[\w-]+$/.test(String(what))) {
+        return wrap([element(String(what).slice(1))]);
+    }
+    return wrap([]);
+}
+$.each = function (list, fn) {
+    if (Array.isArray(list)) {
+        list.forEach((v, i) => fn(i, v));
+    } else {
+        Object.keys(list || {}).forEach(k => fn(k, list[k]));
+    }
+};
+$.map = function (list, fn) {
+    const out = [];
+    (list || []).forEach((v, i) => {
+        const got = fn(v, i);
+        if (got !== null && got !== undefined) {
+            out.push(got);
+        }
+    });
+    return out;
+};
+
+const asked = [];
+const answers = {};
+const timers = [];
+const document = {};
+const window = {location: {hash: ''}};
+const history = {pushState() {}};
+
+function ajaxGet(url, data, callback) {
+    asked.push(['GET', url, data]);
+    callback(answers[url]);
+}
+
+function ajaxCall(url, data, callback) {
+    asked.push(['POST', url, data]);
+    callback(answers[url]);
+}
+
+function mapDataToFormUI(map) {
+    asked.push(['MAP', map]);
+    return {done: fn => fn()};
+}
+
+function saveFormToEndpoint(url, form, callback) {
+    asked.push(['SAVE', url, form]);
+    callback();
+}
+
+function formatTokenizersUI() {
+    asked.push(['TOKENIZE']);
+}
+
+function setTimeout(fn, ms) {
+    timers.push([fn, ms]);
+}
+
+/* --- the page, run ----------------------------------------------------------------------------------- */
+
+new Function('$', 'document', 'window', 'history', 'ajaxGet', 'ajaxCall', 'mapDataToFormUI', 'saveFormToEndpoint',
+    'formatTokenizersUI', 'setTimeout', script)($, document, window, history, ajaxGet, ajaxCall, mapDataToFormUI,
+    saveFormToEndpoint, formatTokenizersUI, setTimeout);
+check('the script waits for the document', typeof ready, 'function');
+
+function cards() {
+    return element('sf-cards').children.map(c => ({
+        cls: c.classes.filter(x => x !== 'xgs-card').join(' '),
+        key: c.children[1].text,
+        value: c.children[2].text,
+        sub: c.children[3].text
+    }));
+}
+
+function shown(id) {
+    return element(id).shown ? element(id).text : null;
+}
+
+const STATUS = '/api/sflow/service/status';
+answers[STATUS] = undefined;
+ready();
+check('the Settings form read, its tokenizer made, before anything else is asked',
+    asked.slice(0, 2).map(x => x[0]), ['MAP', 'TOKENIZE']);
+check('the form: Settings\' get', asked[0][1], {frm_general: '/api/sflow/settings/get'});
+check('then the status asked', asked[2], ['GET', STATUS, {}]);
+check('no answer: one red card, the status could not be read', cards().map(c => [c.cls, c.key, c.value]),
+    [['bad', 'sFlow', 'Its status could not be read.']]);
+
+function status(data) {
+    answers[STATUS] = data;
+    element('refreshAct').handlers.click();
+}
+
+const base = {
+    state: 'sending', enabled: true, read: true, running: true, late: false, interval: 20, chosen: false,
+    agent: '192.0.2.1', how: 'automatic', agent_key: '',
+    collectors: [{text: '192.0.2.10:6343', sent: 1234, bytes: 1, failed: 0, error: null, error_at: null, last: 1795000000},
+        {text: '[2001:db8::10]:6343', sent: 1234, bytes: 1, failed: 0, error: null, error_at: null, last: 1795000000}],
+    refused: [], interfaces: [{key: 'wan', descr: 'WAN', device: 'oxp0', index: 8}, {key: 'lan', descr: 'LAN', device: 'oxp1', index: 9}],
+    missing: [], at: 1795000000, started: 1794990000, error: null, xgs: true, count_ports: true,
+    counts: {collectors: 2, interfaces: 2, missing: 0, sent: 2468, failed: 0}
+};
+const at = new Date(1795000000 * 1000).toLocaleString();
+
+status(base);
+check('sending: four cards, the agent green with its interval and address', cards(), [
+    {cls: 'ok', key: 'Agent', value: 'sending', sub: 'every 20 s · agent 192.0.2.1'},
+    {cls: 'ok', key: 'Collectors', value: '2', sub: (2468).toLocaleString() + ' datagrams sent'},
+    {cls: '', key: 'Interfaces', value: '2', sub: 'every assigned one'},
+    {cls: '', key: 'Last round', value: at, sub: 'no error'}]);
+check('sending: the lines - os-xgs-npu\'s, the interfaces under their index, nothing else',
+    [shown('sf-xgs') !== null, shown('sf-alone'), shown('sf-sent'), shown('sf-missing'), shown('sf-refused'), shown('sf-errors')],
+    [true, null, 'Sent, each under the index a collector shows it by: WAN oxp0 8, LAN oxp1 9.', null, null, null]);
+
+status(Object.assign({}, base, {
+    chosen: true, missing: [{key: 'opt6', descr: 'GONE', device: 'oxp5'}],
+    counts: {collectors: 2, interfaces: 2, missing: 1, sent: 2468, failed: 3},
+    collectors: [Object.assign({}, base.collectors[0], {failed: 3, error: 'EHOSTUNREACH: No route to host', error_at: 1795000000}),
+        base.collectors[1]]
+}));
+const c2 = cards();
+check('a collector failing: the collectors amber, the failures counted', [c2[1].cls, c2[1].sub],
+    ['warn', (2468).toLocaleString() + ' datagrams sent · 3 not sent']);
+check('an interface not found: the interfaces amber, as chosen, one not found', [c2[2].cls, c2[2].sub],
+    ['warn', 'as chosen · 1 not found']);
+check('and the lines say which, and why', [shown('sf-missing'), shown('sf-errors')],
+    ['Not found on this firewall, so not sent: GONE oxp5.',
+        'Not sent to: 192.0.2.10:6343 (EHOSTUNREACH: No route to host, ' + at + ').']);
+
+status(Object.assign({}, base, {error: {at: 1795000000, message: '/usr/bin/netstat ended 1'}}));
+check('a round that failed: the last round red, its error', [cards()[3].cls, cards()[3].sub], ['bad', '/usr/bin/netstat ended 1']);
+
+status(Object.assign({}, base, {state: 'late'}));
+check('late: the agent amber', [cards()[0].cls, cards()[0].value, cards()[0].sub], ['warn', 'late', 'no round for three intervals']);
+status(Object.assign({}, base, {state: 'stopped', running: false, agent: null, at: null,
+    counts: {collectors: 2, interfaces: 2, missing: 0, sent: 0, failed: 0},
+    interfaces: [{key: 'wan', descr: 'WAN', device: 'oxp0', index: null}, {key: 'lan', descr: 'LAN', device: 'oxp1', index: null}]}));
+check('not running: the agent red, Apply starts it; no round yet', [cards()[0].cls, cards()[0].value, cards()[0].sub,
+    cards()[3].value, cards()[3].sub], ['bad', 'not running', 'Apply in Settings starts it', '-', 'none yet']);
+check('not running: the interfaces listed without an index', shown('sf-sent'),
+    'Sent, each under the index a collector shows it by: WAN oxp0, LAN oxp1.');
+status(Object.assign({}, base, {state: 'off', enabled: false, running: false, collectors: [], at: null,
+    counts: {collectors: 0, interfaces: 2, missing: 0, sent: 0, failed: 0}}));
+check('off: the agent grey, nothing sent; no collector grey; no interface line', [cards()[0].cls, cards()[0].value,
+    cards()[0].sub, cards()[1].cls, shown('sf-sent')], ['', 'off', 'nothing is sent', '', null]);
+status(Object.assign({}, base, {state: 'nowhere', collectors: [], refused: ['0.0.0.0'],
+    counts: {collectors: 0, interfaces: 2, missing: 0, sent: 0, failed: 0}}));
+check('on with no collector: the agent amber; the collector left out said', [cards()[0].cls, cards()[0].value,
+    shown('sf-refused')], ['warn', 'no collector', 'Left out of Collectors, not an address the agent can send to: 0.0.0.0.']);
+
+/* os-xgs-npu: its count of the ports on, off, or not installed */
+status(Object.assign({}, base, {count_ports: false}));
+check('Count hardware traffic on the interfaces off: a fifth card, red, with the lab\'s figure; os-xgs-npu\'s line gone',
+    [cards().length, cards()[4].cls, cards()[4].key, cards()[4].value, cards()[4].sub.indexOf('32 frames of a 137,014-frame') > 0,
+        shown('sf-xgs')], [5, 'bad', 'Hardware traffic', 'not counted', true, null]);
+status(Object.assign({}, base, {xgs: false, count_ports: null}));
+check('without os-xgs-npu: four cards, the line that all traffic crosses this firewall', [cards().length, shown('sf-xgs'),
+    shown('sf-alone') !== null], [4, null, true]);
+status(Object.assign({}, base, {xgs: false, count_ports: false}));
+check('os-xgs-npu removed, its setting left in config.xml: no fifth card', cards().length, 4);
+
+/* what the API gives comes escaped; markup in it is shown, never run */
+status(Object.assign({}, base, {interfaces: [{key: 'opt1', descr: 'a&lt;img src=x onerror=alert(1)&gt;', device: 'oxp2', index: 10}],
+    agent: '&lt;b&gt;'}));
+check('a description with markup: written as text', [shown('sf-sent'), element('sf-sent').inner],
+    ['Sent, each under the index a collector shows it by: a<img src=x onerror=alert(1)> oxp2 10.',
+        'Sent, each under the index a collector shows it by: a&lt;img src=x onerror=alert(1)&gt; oxp2 10.']);
+check('the agent\'s address with markup: written as text', element('sf-cards').children[0].children[3].inner,
+    'every 20 s · agent &lt;b&gt;');
+
+status({state: 'unreadable', error: {message: 'No answer could be read.'}});
+check('an answer that cannot be read: one red card, its words, the lines hidden', [cards().map(c => [c.cls, c.value, c.sub]),
+    shown('sf-sent'), shown('sf-xgs'), shown('sf-alone')], [[['bad', 'Its status could not be read.', 'No answer could be read.']], null,
+    null, null]);
+
+/* Apply */
+asked.length = 0;
+answers['/api/sflow/service/reconfigure'] = Object.assign({}, base, {status: 'ok', enabled: true});
+element('applyAct').handlers.click.call({tagName: 'BUTTON', node: element('applyAct')});
+check('Apply: saved first, then the agent', asked.map(x => x[0] + ' ' + x[1]),
+    ['SAVE /api/sflow/settings/set', 'POST /api/sflow/service/reconfigure']);
+check('Apply: the cards drawn from its answer, read again 3 s after, the button usable again',
+    [cards()[0].value, timers.length, timers[timers.length - 1][1], element('applyAct').props.disabled], ['sending', 1, 3000, false]);
+asked.length = 0;
+timers[timers.length - 1][0]();
+check('the read 3 s after Apply: the status', asked, [['GET', STATUS, {}]]);
+
+/* the markup and the script in step: every element the script reaches is on the page - the Apply button
+   and its spinner are base_form's, made from apply_btn_id and the form's id */
+const ids = Array.from(new Set((script.match(/\$\('#([\w-]+)'\)/g) || []).map(m => m.slice(4, -2))
+    .concat(['sf-xgs', 'sf-alone', 'sf-sent', 'sf-missing', 'sf-refused', 'sf-errors'])));
+check('every element the script reaches is in the markup, or is base_form\'s Apply',
+    ids.filter(id => volt.indexOf('id="' + id + '"') < 0), ['applyAct', 'frm_general_progress']);
+check('base_form given that Apply and that form', volt.indexOf("'id': 'frm_general', 'apply_btn_id': 'applyAct'") > 0, true);
+
+console.log(failed ? failed + ' of ' + checks + ' checks failed' : checks + ' checks passed');
+process.exit(failed ? 1 : 0);
