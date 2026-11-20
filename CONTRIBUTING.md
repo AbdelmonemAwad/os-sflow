@@ -1,6 +1,6 @@
 # Working on this
 
-A plugin, planned: sFlow from the coprocessor's counters - planned subject to a first check, since sFlow expects packet samples and the hardware keeps counts per flow.
+A plugin, written, not released: the interfaces' counters sent to up to two collectors as sFlow version 5 counter samples - on an XGS appliance with what the coprocessor forwards itself counted in. Its first part is the counter samples and their page; packet samples are for a later part, once the copies of the coprocessor's frames are measured.
 
 It is one part of the [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) project, and works the same way.
 

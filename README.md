@@ -5,29 +5,196 @@
 </picture>
 
 <p align="center">
-  <img alt="status: planned" src="https://img.shields.io/badge/status-planned-lightgrey.svg?style=flat-square">
+  <img alt="status: written, not released" src="https://img.shields.io/badge/status-written%2C%20not%20released-lightgrey.svg?style=flat-square">
   <a href="https://github.com/AbdelmonemAwad/os-sflow/actions/workflows/checks.yml"><img alt="checks on main" src="https://img.shields.io/github/actions/workflow/status/AbdelmonemAwad/os-sflow/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
   <a href="LICENSE"><img alt="licence: BSD-2-Clause" src="https://img.shields.io/badge/licence-BSD--2--Clause-blue.svg?style=flat-square"></a>
+  <a href="#what-is-tested"><img alt="OPNsense 26.7" src="https://img.shields.io/badge/OPNsense-26.7-d94f00.svg?style=flat-square"></a>
+  <a href="https://github.com/AbdelmonemAwad/opnsense-arabic"><img alt="the page in English and in Arabic" src="https://img.shields.io/badge/GUI-English%20%C2%B7%20Arabic-2da44e.svg?style=flat-square"></a>
   <a href="https://github.com/AbdelmonemAwad/os-xgs-npu"><img alt="part of os-xgs-npu" src="https://img.shields.io/badge/part%20of-os--xgs--npu-9a6700.svg?style=flat-square"></a>
 </p>
 
 # sFlow Export for OPNsense
 
-sFlow from the coprocessor's counters - planned subject to a first check, since sFlow expects packet samples and the hardware keeps counts per flow.
+The interfaces' counters sent to up to two collectors as sFlow version 5 counter samples - on an XGS appliance with what the coprocessor forwards itself counted in - every 20 seconds by default.
 
-> **Planned - nothing here runs yet.** This repository was opened on 2026-11-16 to hold
+> ~~**Planned - nothing here runs yet.** This repository was opened on 2026-11-16 to hold
 > sFlow Export as a plugin of its own. No code has been written or moved into it, and there is no
-> release.
+> release.~~
+>
+> **Written, not released (2026-11-20).** The first part is here: counter samples of each interface,
+> the phase 0 check having shown that the hardware gives counts and not packets. Off by default. It has
+> not run on an appliance yet: what was run is under [What is tested](#what-is-tested).
 
-## What it is to do
+<p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#how-the-traffic-in-hardware-is-counted">How the traffic in hardware is counted</a> &middot; <a href="#what-it-does-not-do">What it does not do</a> &middot; <a href="#not-yet-and-why">Not yet, and why</a> &middot; <a href="#what-is-tested">What is tested</a> &middot; <a href="#installation">Installation</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#where-it-fits">Where it fits</a> &middot; <a href="#licence">Licence</a></p>
 
-- a first check: what the hardware counters can give an sFlow collector;
-- export to a collector set on the page, if the check allows it;
-- NetFlow from OPNsense kept as it is.
+## What it does
+
+**Reporting: sFlow** (XGS: sFlow, order 71, when os-xgs-npu is installed), one page, off by default:
+
+- **the counters** - each interval, one `netstat --libxo json -ibn` and one `ifconfig -a`, and for each
+  interface to send, one sFlow version 5 `counters_sample` holding one `if_counters` record: the
+  interface's index, kind, speed, duplex and status; octets and packets in and out, errors in and out,
+  drops in, promiscuous mode. What netstat does not give or split - multicast and broadcast packets,
+  unknown protocols, drops out - goes as "not available", the maximum value, as the specification asks,
+  and every packet is in the unicast count, as host-sflow, the sFlow authors' own agent, does where it
+  cannot split them. Speed comes from the medium ifconfig names, and is 0, unknown, where it names
+  none - a lagg, or a module the driver has not read yet;
+- **the interval** - 20 s by default, 5 to 120. At most 120 because the packet counts sFlow carries are
+  32 bits: at 10 Gbit/s of the smallest frames such a count goes round in 288 s, and a collector sees
+  every turn only with a sample inside each;
+- **the interfaces** - every assigned interface, VLANs among them, or those chosen in Settings; never
+  os-xgs-npu's own links, the management link to the coprocessor (oxmgmt0, mvmgmt0) and its inspector's
+  port (oxips0). Each goes under its interface index, the number a collector shows it by, which the page
+  lists beside its name;
+- **the collectors** - up to two, IPv4 or IPv6, on UDP 6343 unless another port is given, each sent the
+  same datagrams, of 1,400 bytes at most (the sFlow MIB's default); more interfaces than one datagram
+  holds go in the next;
+- **the agent's address** - the address each datagram names as its agent's, which a collector keeps this
+  firewall's interfaces under: automatic, the address the firewall sends from to the first collector, or
+  an interface's own first address, never a CARP virtual one, so each firewall of a pair is its own agent;
+- **the sequence numbers** - each datagram's one more than the last; each interface's samples one more
+  each round, started again at 1 where its counters are - an interface made again, or its index now
+  another interface's - as the specification asks;
+- **the agent** - a small Python program of the plugin's own, `agent.py`, under daemon(8) as the
+  firewall's service `sflow`, started at boot while it is on. It reads with FreeBSD's own netstat and
+  ifconfig, sends, and changes nothing: no rule, no interface, no setting of os-xgs-npu's, and no port
+  is ever put in promiscuous mode. No package is needed beside it;
+- **the page** - four cards: the agent (off, sending, not running, late), the collectors with the
+  datagrams sent and not sent, the interfaces with those not found, the last round with its error; a
+  fifth where os-xgs-npu is installed with its "Count hardware traffic on the interfaces" off; under
+  them the interfaces sent with their index, and what was not found, left out or not sent, and why; and
+  Settings.
+
+## How the traffic in hardware is counted
+
+On an XGS appliance a connection the coprocessor takes over no longer crosses the host, so the host's
+interface counters stop seeing it. os-xgs-npu adds the coprocessor's count of what it forwarded on
+each port - reported about once a second, its driver's source says - to that port's interface counters
+and to its VLANs': XGS: Settings, "Count hardware traffic on the interfaces", on by default. Those are
+the counters this plugin reads. Phase 0's lab measured them on 2026-11-19, with the same netstat, before
+the agent was written:
+
+- **the second XGS 3300** (its coprocessor on vendor version 22): one TCP connection of 200,000,000 bytes
+  in hardware, three times - the frames F2's interface counted as sent against those the far end
+  received, +0.227 %, +0.090 % and -0.010 %, within the connection's retransmissions, the far end's own
+  count holding its control sessions too; every byte arrived each time. With the setting's switch off,
+  32 frames of 137,014: what crossed the host before the coprocessor took the connection;
+- **the XGS 136** (vendor version 21): the same transfer out of its Port8 against what the XGS 3300 on
+  the other end received, frame for frame in each of three runs. With the switch off, 2,823 frames of
+  137,494: the first second, which the host carries;
+- **OPNsense's own NetFlow**, on the second XGS 3300: 42,132 bytes in 31 packets of such a connection in
+  hardware - its start - and 205,484,112 bytes in 136,993 packets with the flow maker off. NetFlow
+  counts what crosses the host; on the XGS 136 the same test brought no datagram to the collector, and
+  was not followed further.
+
+At each filter reload os-xgs-npu discards every connection in hardware, as the ruleset they were
+authorised under is replaced (its xgs.inc): they cross the host until the coprocessor takes them again.
+The coprocessor's counts this plugin relies on are per port, not per connection, and what the samples
+show across a reload is not measured yet.
+
+**Not measured yet:** the agent's own samples against the wire - the lab of this phase.
+
+## What it does not do
+
+- **no packet samples** - an sFlow flow sample is a packet chosen at random, with its header. The
+  coprocessor gives counts, not packets, and the host sees only how each connection starts: 63 packets
+  of a 10-second stream in hardware on an XGS 3300, about its first second on the XGS 136 (os-xgs-npu's
+  measurement of 2026-10-24). Samples of those would be samples of handshakes;
+- **no flows** - a collector gets each interface's volume, not who talked to whom;
+- **no counters the host does not keep** - multicast and broadcast apart, unknown protocols and drops out
+  go as not available; errors and drops are the host interface's, not the switch chip's or the
+  coprocessor's own (the XGS 3300's port errors are on XGS: Ports);
+- **no host counters** - the processor, memory and disks are not sent: the plan's item is the network's
+  counters;
+- **no SNMP** - a collector that names interfaces by SNMP finds none here; the page lists each
+  interface's index;
+- **no pair's total** - on a CARP pair each firewall where sFlow is on sends its own interfaces' counters
+  under its own agent address; adding them up is the collector's.
+
+## Not yet, and why
+
+- **packet samples from the coprocessor's copies** - its copies of the frames it forwards, which
+  os-xgs-npu can give a capture: on the second XGS 3300 in phase 0, a reader not in promiscuous mode got
+  99.4 % and 99.55 % of a UDP stream's frames at 100 and 900 Mbit/s with nothing dropped, and dropped 7,195
+  at 500 Mbit/s; what a reader of every copy costs the host was not measured, nor anything of it on the
+  XGS 136. The plan's next part, after those measurements; until then, counters only.
+- **the lab** - none of this has run on an appliance yet. The plan's test: a collector in the lab, what
+  it receives against generated traffic, in hardware and through the host, on the second XGS 3300 and
+  the XGS 136, the difference measured and written; with them a plain OPNsense, a filter reload in the
+  middle of a transfer, and the removal.
+- **the page in a browser** - not opened yet, in either theme or language.
+
+## What is tested
+
+On 2026-11-20, from this branch, away from an appliance - the checks, run under Python 3.14, PHP 8.5
+and node 24 (the page's script under node 26 too):
+
+- **the agent** - `tools/test-sflow.py`, 99 checks: the datagrams read back by a decoder written again
+  from the specification's XDR - every field of `if_counters` in its place, counters not available all
+  ones, values unknown 0, the address union, 30 samples in three datagrams of at most 1,400 bytes, their
+  sequence numbers going round past 2^32 - 1; netstat's link rows and ifconfig's media, status, kinds and
+  addresses, as FreeBSD 15.1 prints them (`tools/fixtures`, every address a documentation one); the
+  collectors taken and refused; the interfaces to send, os-xgs-npu's own links and OPNsense's dynamic
+  ones left out; rounds sent to two collectors on the loopback, IPv4 and IPv6, their counters as netstat
+  gave them, a packet count past 32 bits, the sequence started again for an interface whose counters
+  went back and for an index now another's, a collector refusing and coming back - said in the system log
+  once and again after an hour - netstat failing, ifconfig failing, an interface not there, off, no
+  collector, config.xml unreadable; the agent's address; the status file; the loop's rounds, its stop
+  within a second and a round that fails; the page's status; the command lines;
+- **the model** - `tools/test-model.php`, 55 checks: the same collectors as the agent reads them, two at
+  most, one it cannot send to, the same one twice, one while on; the model's XML in step with the agent's
+  defaults, bounds and patterns;
+- **the page's API** - `tools/test-mvc.php`, 10 checks: the status, Apply's order on and off, Settings;
+- **the page's script** - `tools/test-page.js`, 28 checks, under node with a stand-in jQuery: the cards
+  in each state, the fifth card, the lines under them, markup in a value written as text, Apply;
+- **the installation** - `tools/test-install.py`, 38 checks, in a temporary root: every file laid down
+  with its mode and taken away, the menu at XGS 71 or under Reporting, nothing copied with a syntax error,
+  Apply's step at install, the rc script starting the agent under daemon(8) and believing a pidfile only
+  when its process is the agent's, the agent stopped first at a removal, nothing done by the old package
+  in an upgrade, every configd action the scripts ask for there;
+- **the self-update** - `tools/test-self-update.py`, 45 checks, as os-blocklists has it;
+- **the strings** - `tools/check-strings.py`: each of the 57 strings the GUI shows is in `source.json`;
+  12 have their Arabic in opnsense-arabic already, the other 45 wait for it there;
+- **the rest** - every installed file removed by the uninstaller (`tools/check-uninstall.sh`), `php -l`,
+  `py_compile` and pyflakes, `sh -n`, XML and JSON, nothing private, no Arabic in the code, the copyright
+  line; and, by hand, the page kit (kit).
+
+Not tested: anything on an appliance (above).
+
+## Installation
+
+It is not in the OPNsense plugin repository, so there is no `pkg install os-sflow`, and there is no
+release yet.
+
+**From a checkout** of this repository, on the firewall, as root:
+
+```sh
+sh install/install.sh
+```
+
+It checks the PHP with `php -l` and the Python with `py_compile` before anything is copied, copies
+`src/` onto `/usr/local`, puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, Reporting
+without), and does what the page's Apply does: nothing is sent until sFlow is turned on in Settings
+with a collector. Safe to run again: the settings in config.xml are kept, and an agent that runs is
+started again on the new code.
+
+`sh install/uninstall.sh` stops the agent and removes its files, its menu entry and what it last did.
+The settings stay in config.xml.
+
+**From a package**, once there is a release: `tools/make-package.sh` builds it on a firewall, and
+`release.yml` in a FreeBSD virtual machine for each release, as os-blocklists does.
+
+## Updates
+
+As os-blocklists: taken by hand, to this repository's **releases** - from **XGS: Updates**, its
+*Plugins* tab, where an os-xgs-npu that lists this plugin is installed, or by running
+`/usr/local/opnsense/scripts/sflow/self-update.py` (`check` to ask). A release is installed only as its
+owner signed it (`release.json` and its Ed25519 signature, the public key in `release-keys/`), only
+forward, by the `install/install.sh` it carries. No cron entry runs it.
 
 ## Where it fits
 
-It is one part of the [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) project, which puts OPNsense on Sophos XGS hardware, and works the way its other plugins do: changes by pull request, a release installed from **XGS: Updates**, its Arabic in [opnsense-arabic](https://github.com/AbdelmonemAwad/opnsense-arabic)'s catalogue.
+It is one part of the [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) project, which puts OPNsense on Sophos XGS hardware, and works the way its other plugins do: changes by pull request, a release installed from **XGS: Updates**, its Arabic in [opnsense-arabic](https://github.com/AbdelmonemAwad/opnsense-arabic)'s catalogue. It installs the same on a plain OPNsense, where every frame crosses the firewall and the interfaces' own counters count it. OPNsense's Reporting: NetFlow is left as it is.
 
 ## Licence
 
