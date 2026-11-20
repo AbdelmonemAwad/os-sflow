@@ -72,6 +72,24 @@
             'sending': ['ok', "{{ lang._('sending') }}", '']
         };
 
+        /* a round's error by its code (agent.py), in the page's language; after it, the program's own words */
+        const failures = {
+            'config': "{{ lang._('config.xml could not be read.') }}",
+            'counters': "{{ lang._('Counters could not be read:') }}",
+            'netstat': "{{ lang._('netstat\'s answer could not be read.') }}",
+            'round': "{{ lang._('A round failed:') }}"
+        };
+
+        function failure(error) {
+            if (!error) {
+                return '';
+            }
+            if (!error.code || failures[error.code] === undefined) {
+                return plain(error.message);
+            }
+            return plain(failures[error.code]) + (error.detail ? ' ' + plain(error.detail) : '');
+        }
+
         /* why an interface is not sent: status.py's reason */
         const reasons = {
             'disabled': "{{ lang._('disabled') }}",
@@ -143,7 +161,7 @@
 
             const error = data.error || null;
             $cards.append(card(error ? 'bad' : '', 'fa-clock', "{{ lang._('Last round') }}", when(data.at),
-                error ? error.message : (data.at ? "{{ lang._('no error') }}" : "{{ lang._('none yet') }}")));
+                error ? failure(error) : (data.at ? "{{ lang._('no error') }}" : "{{ lang._('none yet') }}")));
 
             if (data.xgs && data.count_ports === false) {
                 $cards.append(card('bad', 'fa-microchip', "{{ lang._('Hardware traffic') }}", "{{ lang._('not counted') }}",

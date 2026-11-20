@@ -600,9 +600,14 @@ r = box.round()
 box.round()
 check('netstat failing: nothing sent, the round\'s error kept, said once', (one.take(0.2), r['error']['message'],
                                                                            len(said)), ([], '/usr/bin/netstat ended 1', 1))
+check('its code and the program\'s words, for the page to say it in its language',
+      (r['error']['code'], r['error']['detail']), ('counters', '/usr/bin/netstat ended 1'))
 box.read = reading()
 box.round()
 check('netstat back: sent, and said', (len(one.take()), said[-1]), (1, ('the counters are read again', False)))
+box.read = lambda: counters.parse_netstat('netstat: not JSON')
+garbled = box.round()
+check('netstat\'s answer not JSON: nothing sent, its code netstat', (one.take(0.2), garbled['error']['code']), ([], 'netstat'))
 box.read = lambda: (counters.parse_netstat(NETSTAT), {})
 box.round()
 g5 = decode(one.take()[0])
@@ -655,6 +660,7 @@ box.config = os.path.join(work, 'none.xml')
 unread = box.round()
 check('config.xml unreadable: nothing sent, the error kept', (one.take(0.2), unread['error']['message']),
       ([], 'config.xml could not be read'))
+check('its code: config', (unread['error']['code'], unread['error']['detail']), ('config', ''))
 
 # the agent's address
 box.config = config(collectors=one.text, agent='lan')
@@ -998,6 +1004,8 @@ agent.serve(counting, lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.m
 check('the loop: a round at once, then one each 20 s; a round that fails ends nothing',
       (loop.rounds, len(counting.kept), counting.kept[1]['error']['message'], said),
       ([0.0, 20.0, 40.0, 60.0], 4, 'a round failed: RuntimeError', [('a round failed: RuntimeError', True)]))
+check('a round that fails: its code and what it was', (counting.kept[1]['error']['code'], counting.kept[1]['error']['detail']),
+      ('round', 'RuntimeError'))
 check('each wait a second at most', max(loop.sleeps) <= 1.0, True)
 loop = Loop(100)
 stop_at = [2.5]

@@ -33,7 +33,9 @@ count, as host-sflow, the sFlow authors' own agent, does where it cannot split t
 status and the kind of interface come from ifconfig.
 
 It never ends on its own: a round that fails is said in the status and the system log, once while it
-lasts and again each hour, and the next round comes all the same. One agent runs at a time: `run`
+lasts and again each hour, and the next round comes all the same. The status says it by a fixed code -
+config, counters, netstat, round - which the page shows in its language, with the program's own words
+after it (detail), and in English (message). One agent runs at a time: `run`
 holds /var/db/os-sflow/agent.lock, so a collector gets one stream of sequence numbers from this
 firewall; a second one started by hand ends at once, and the service's, started while one from a shell
 holds it, waits for it to end.
@@ -443,7 +445,7 @@ class Agent:
             'sequence': self.sequence, 'sent': self.sent, 'collectors': [], 'error': None,
         }
         if not conf['read']:
-            status['error'] = {'at': now, 'message': 'config.xml could not be read'}
+            status['error'] = {'at': now, 'code': 'config', 'detail': '', 'message': 'config.xml could not be read'}
             self.say('config', 'config.xml could not be read: nothing sent')
             return status
         self.clear('config', 'config.xml read again')
@@ -453,8 +455,12 @@ class Agent:
         try:
             links, views = self.read()
         except (counters.ReadError, ValueError) as exc:
-            message = str(exc) if isinstance(exc, counters.ReadError) else 'netstat\'s answer could not be read'
-            status['error'] = {'at': now, 'message': message}
+            if isinstance(exc, counters.ReadError):
+                message = str(exc)
+                status['error'] = {'at': now, 'code': 'counters', 'detail': message, 'message': message}
+            else:
+                message = 'netstat\'s answer could not be read'
+                status['error'] = {'at': now, 'code': 'netstat', 'detail': '', 'message': message}
             self.say('read', 'the counters could not be read: %s - nothing sent' % message)
             return status
         self.clear('read', 'the counters are read again')
@@ -518,7 +524,8 @@ def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic, woken=lamb
             status = agent.round()
         except Exception as exc:        # never the end of the agent: said, and the next round comes
             status = {'pid': os.getpid(), 'started': agent.started, 'at': agent.clock(), 'error': {
-                'at': agent.clock(), 'message': 'a round failed: %s' % exc.__class__.__name__}}
+                'at': agent.clock(), 'code': 'round', 'detail': exc.__class__.__name__,
+                'message': 'a round failed: %s' % exc.__class__.__name__}}
             agent.say('round', 'a round failed: %s' % exc.__class__.__name__)
         agent.keep(status)
         due += agent.interval()

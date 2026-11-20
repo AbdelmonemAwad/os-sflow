@@ -357,6 +357,20 @@ check('and the lines say which, and why', [shown('sf-missing'), shown('sf-errors
 
 status(Object.assign({}, base, {error: {at: 1795000000, message: '/usr/bin/netstat ended 1'}}));
 check('a round that failed: the last round red, its error', [cards()[3].cls, cards()[3].sub], ['bad', '/usr/bin/netstat ended 1']);
+const failed_rounds = [
+    [{code: 'counters', detail: '/usr/bin/netstat ended 1', message: '/usr/bin/netstat ended 1'},
+        'Counters could not be read: /usr/bin/netstat ended 1'],
+    [{code: 'config', detail: '', message: 'config.xml could not be read'}, 'config.xml could not be read.'],
+    [{code: 'netstat', detail: '', message: 'netstat\'s answer could not be read'}, 'netstat\'s answer could not be read.'],
+    [{code: 'round', detail: 'KeyError', message: 'a round failed: KeyError'}, 'A round failed: KeyError'],
+    [{code: 'other', detail: 'x', message: 'its own words'}, 'its own words']];
+check('a round\'s error by its code, in the page\'s words, the program\'s own after them; an unknown code its message',
+    failed_rounds.map(function (f) {
+        status(Object.assign({}, base, {error: Object.assign({at: 1795000000}, f[0])}));
+        return cards()[3].sub;
+    }), failed_rounds.map(function (f) {
+        return f[1];
+    }));
 
 status(Object.assign({}, base, {state: 'late'}));
 check('late: the agent amber', [cards()[0].cls, cards()[0].value, cards()[0].sub], ['warn', 'late', 'no round for three intervals']);
