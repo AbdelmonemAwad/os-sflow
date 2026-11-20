@@ -1,12 +1,16 @@
 sFlow sends the counters of the firewall's interfaces to up to two
 collectors as sFlow version 5 counter samples: octets and packets in
-and out, errors, drops in, speed, duplex and status, for each assigned
-interface or those chosen, every 20 seconds by default. On an XGS
-appliance with os-xgs-npu's Count hardware traffic on the interfaces on,
-those counters include what the coprocessor forwards itself, so a
-collector sees the traffic in hardware as well as what crosses the
-firewall. Counter samples only: no packet is sampled. Off by default.
-It changes no rule, no interface and no setting of os-xgs-npu.
+and out, errors, drops in, speed, duplex, status and the interface's
+name, for each assigned interface or those chosen, every 20 seconds by
+default. On an XGS appliance with os-xgs-npu's Count hardware traffic
+on the interfaces on, what the coprocessor forwards itself is in them
+too: os-xgs-npu adds it to a port's and a VLAN's counters, a lagg has
+its ports', and the agent adds to a bridge's samples what its member
+ports forwarded - all but a member that also carries a VLAN, which the
+page names - so a collector sees the traffic in hardware as well as
+what crosses the firewall. Counter samples only: no packet is sampled.
+Off by default. It changes no rule, no interface and no setting of
+os-xgs-npu.
 
 Plugin Changelog
 ================

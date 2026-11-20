@@ -24,7 +24,9 @@ any of the counters then it must also reset the sequence_number", sFlow version 
 datagrams of at most 1,400 bytes, each datagram's sequence number one more than the last; the same
 datagrams to every collector; what happened written to /var/db/os-sflow/status.json for the page.
 
-The counters: octets and packets in and out, errors in and out and the drops in, as netstat gives them;
+The counters: octets and packets in and out, errors in and out and the drops in, as netstat gives them -
+a bridge's with what the coprocessor forwarded on its members added (hardware.py), as a port's, a VLAN's
+and a lagg's have it from os-xgs-npu and FreeBSD;
 what netstat does not split or give - multicast and broadcast, unknown protocols, drops out - goes as
 "not available", the maximum value, as the specification asks, and every packet is in the unicast
 count, as host-sflow, the sFlow authors' own agent, does where it cannot split them. Speed, duplex,
@@ -47,6 +49,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import counters                                                          # noqa: E402
+import hardware                                                          # noqa: E402
 import settings                                                          # noqa: E402
 import sflow                                                             # noqa: E402
 
@@ -182,7 +185,8 @@ class Agent:
     last counters, what was sent to each collector and how it went."""
 
     def __init__(self, config=None, project=settings.PROJECT, read=counters.read, clock=time.time,
-                 uptime=uptime_ms, status=STATUS, probe=source_address, mib=counters.ifmib):
+                 uptime=uptime_ms, status=STATUS, probe=source_address, mib=counters.ifmib,
+                 counted=hardware.read):
         self.config = config or settings.CONFIG
         self.project = project
         self.read = read
@@ -191,6 +195,9 @@ class Agent:
         self.status_path = status
         self.probe = probe
         self.mib = mib                  # index -> the kernel's record of the interface, or None
+        self.counted = counted          # os-xgs-npu's driver's record of each port, or None
+        self.share = hardware.Share()   # each bridge's share of what the coprocessor forwarded
+        self.left_out = ()              # the bridge members whose share is not added, as last said
         self.found = None               # the agent's address Automatic found last in this run
         self.started = clock()
         self.sequence = 0               # the last datagram's sequence number
@@ -324,6 +331,29 @@ class Agent:
         }
         return data, shown
 
+    def bridges(self, conf, send_to, links, views):
+        """{bridge: hardware.Share's answer} for each bridge to send - its counters with what the
+        coprocessor forwarded on its members - where os-xgs-npu is installed; {} otherwise, and then
+        nothing is asked of its driver. The record's failing to be read and a member left out are said."""
+        found = {e['device']: links[e['device']] for e in send_to
+                 if e['device'] in links and (views.get(e['device']) or {}).get('type') == counters.BRIDGE}
+        if not found or not conf['xgs']:
+            return {}
+        reading = self.counted()
+        if reading is None:
+            self.say('hardware', 'the coprocessor\'s port counts could not be read: a bridge\'s samples take '
+                     'them when they are read again')
+        else:
+            self.clear('hardware', 'the coprocessor\'s port counts are read again')
+        shares = self.share.round(found, views, reading, conf['count_ports'] is not False)
+        left = tuple(sorted((bridge, tuple(s['left'])) for bridge, s in shares.items() if s['left']))
+        if left != self.left_out:
+            if left:
+                self.note('not in its bridge\'s samples, a VLAN being on it too, what the coprocessor forwards '
+                          'on: %s' % '; '.join('%s in %s' % (', '.join(ports), bridge) for bridge, ports in left))
+            self.left_out = left
+        return shares
+
     def agent_address(self, conf, views):
         """(the agent's address, how it was chosen). From Settings' interface: its first own IPv4
         address, else its first IPv6 one - never a CARP address. Automatic, or where that interface has
@@ -426,13 +456,19 @@ class Agent:
             return status
         self.clear('read', 'the counters are read again')
         self.views.update(views)
+        shares = self.bridges(conf, send_to, links, views or self.views)
         samples, seen = [], set()
         for entry in send_to:
             link = links.get(entry['device'])
             if link is None:
                 left.append(dict(entry))
                 continue
+            share = shares.get(entry['device'])
+            if share is not None:
+                link = dict(link, **dict(zip(('in_bytes', 'out_bytes', 'in_packets', 'out_packets'), share['counts'])))
             data, shown = self.sample(entry, link, self.views.get(entry['device']), self.mib(link['index']))
+            if share is not None:
+                shown['hardware'] = {'state': share['state'], 'ports': share['ports'], 'left': share['left']}
             samples.append(data)
             seen.add(link['index'])
             status['interfaces'].append(shown)

@@ -376,6 +376,17 @@ status(Object.assign({}, base, {state: 'nowhere', collectors: [], refused: ['0.0
 check('on with no collector: the agent amber; the collector left out said', [cards()[0].cls, cards()[0].value,
     shown('sf-refused')], ['warn', 'no collector', 'Left out of Collectors, as the agent cannot send to them: 0.0.0.0.']);
 
+/* a bridge: its members' share of the traffic in hardware in its samples, but not of a member with a VLAN on it */
+status(Object.assign({}, base, {interfaces: [{key: 'wan', descr: 'WAN', device: 'oxp0', index: 8},
+    {key: 'lan', descr: 'LANBRIDGE', device: 'bridge0', index: 30, hardware: {state: 'added', ports: ['oxp1', 'oxp2'], left: ['oxp3']}},
+    {key: 'opt2', descr: 'VLANBRIDGE', device: 'bridge1', index: 31, hardware: {state: 'added', ports: [], left: []}}]}));
+check('a bridge member with a VLAN on it: said in amber, under its bridge; the bridge sent as any interface',
+    [shown('sf-bridges'), volt.indexOf('id="sf-bridges" class="text-warning"') > 0, shown('sf-sent')],
+    ['Bridge members whose traffic in hardware is not in their bridge\'s samples, as each carries a VLAN the coprocessor counts with it: oxp3 (LANBRIDGE bridge0).',
+        true, 'Sent, each under the index a collector shows it by: WAN oxp0 8, LANBRIDGE bridge0 30, VLANBRIDGE bridge1 31.']);
+status(base);
+check('no member left out: no such line', shown('sf-bridges'), null);
+
 /* os-xgs-npu: its count of the ports on, off, or not installed */
 status(Object.assign({}, base, {count_ports: false}));
 check('Count hardware traffic on the interfaces off: a fifth card, red, with the lab\'s figure; os-xgs-npu\'s line gone',
@@ -416,7 +427,7 @@ check('the read 3 s after Apply: the status', asked, [['GET', STATUS, {}]]);
 /* the markup and the script in step: every element the script reaches is on the page - the Apply button
    and its spinner are base_form's, made from apply_btn_id and the form's id */
 const ids = Array.from(new Set((script.match(/\$\('#([\w-]+)'\)/g) || []).map(m => m.slice(4, -2))
-    .concat(['sf-xgs', 'sf-alone', 'sf-sent', 'sf-missing', 'sf-refused', 'sf-errors'])));
+    .concat(['sf-xgs', 'sf-alone', 'sf-sent', 'sf-bridges', 'sf-missing', 'sf-refused', 'sf-errors'])));
 check('every element the script reaches is in the markup, or is base_form\'s Apply',
     ids.filter(id => volt.indexOf('id="' + id + '"') < 0), ['applyAct', 'frm_general_progress']);
 check('base_form given that Apply and that form', volt.indexOf("'id': 'frm_general', 'apply_btn_id': 'applyAct'") > 0, true);

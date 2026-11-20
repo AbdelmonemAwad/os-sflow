@@ -1,7 +1,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/banner-light.svg">
-  <img src="docs/images/readme/banner-light.svg" alt="os-sflow - sFlow from the coprocessor’s own counters" width="100%">
+  <img src="docs/images/readme/banner-light.svg" alt="os-sflow - each interface’s counters as sFlow, to a collector" width="100%">
 </picture>
 
 <p align="center">
@@ -91,9 +91,33 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
 On an XGS appliance a connection the coprocessor takes over no longer crosses the host, so the host's
 interface counters stop seeing it. os-xgs-npu adds the coprocessor's count of what it forwarded on
 each port - reported about once a second, its driver's source says - to that port's interface counters
-and to its VLANs': XGS: Settings, "Count hardware traffic on the interfaces", on by default. Those are
-the counters this plugin reads. Phase 0's lab measured them on 2026-11-19, with the same netstat, before
-the agent was written:
+and to those of the VLAN on the port the frames were on: XGS: Settings, "Count hardware traffic on the
+interfaces", on by default. Where each interface's traffic in hardware is, from FreeBSD's and
+os-xgs-npu's sources:
+
+- **a front port** (oxpN, npupN) and **a VLAN on one** - in their own counters, added by os-xgs-npu;
+- **a lagg** - in its own counters: FreeBSD's lagg counts its ports' counters as its own;
+- **a bridge** - not in its own counters: FreeBSD's if_bridge counts only what its code carries, and a
+  frame the coprocessor forwards never reaches it. So the agent adds to a bridge's samples what the
+  coprocessor forwarded on the bridge's members - what came in on a member and what left by one, the
+  same frames the host's bridge counts when it carries them itself, forwarded from one member to
+  another or routed through the bridge - read, never set, from the count os-xgs-npu's driver keeps of
+  each port (`dev.octep.0.dp.lif_counted` on the XGS 3300, `dev.npuep.0.flow.lif_counted` on the XGS
+  136), and only while the driver adds those counts to the ports (its `lif_apply`), so a bridge has
+  what its members have. A member that is a lagg brings its ports'. Counted from the agent's first
+  reading after it starts, and from when a port is seen in a bridge, as a lagg counts a port from when
+  it joins; what a member brought stays when it leaves. **Left out:** a member port that also carries a
+  VLAN of its own - the coprocessor counts that VLAN's frames to the port as well, and the host hands
+  a tagged frame to the VLAN, not to the bridge - so its share would hold frames that never crossed
+  the bridge; the page and the system log name such a member, and the bridge's samples lack what the
+  coprocessor forwards on it;
+- **a VLAN that is a bridge's member, or one on a lagg or a bridge** - os-xgs-npu makes the coprocessor
+  no entry for such a VLAN (its driver's source), so the host carries its traffic and counts it.
+
+All of this is read from the sources; none of it is measured yet beyond a port's figures below.
+
+These counters are what this plugin sends. Phase 0's lab measured a port's on 2026-11-19, with the same
+netstat, before the agent was written:
 
 - **the second XGS 3300** (its coprocessor on vendor version 22): one TCP connection of 200,000,000 bytes
   in hardware, three times - the frames F2's interface counted as sent against those the far end
@@ -113,7 +137,8 @@ authorised under is replaced (its xgs.inc): they cross the host until the coproc
 The coprocessor's counts this plugin relies on are per port, not per connection, and what the samples
 show across a reload is not measured yet.
 
-**Not measured yet:** the agent's own samples against the wire - the lab of this phase.
+**Not measured yet:** the agent's own samples against the wire, a bridge's and a VLAN's among them -
+the lab of this phase.
 
 ## What it does not do
 
@@ -124,9 +149,10 @@ show across a reload is not measured yet.
 - **no flows** - a collector gets each interface's volume, not who talked to whom;
 - **no word from the collector** - UDP says nothing of what arrives: a datagram counted as sent was handed
   to the network, and a collector that is down, or a firewall on the way that drops it, is not seen here;
-- **no total of its own** - a VLAN's traffic is in its own interface's counters and in those of the port
-  that carries it, as the host counts a tagged frame on both, and os-xgs-npu adds the coprocessor's counts
-  to both (its driver's source): a collector adding every interface up counts that traffic twice;
+- **no total of its own** - the same traffic is in more than one interface's counters, as the host counts
+  it: a VLAN's in its own and in its port's (os-xgs-npu adds the coprocessor's counts to both), a lagg's
+  in its own and in its ports', a bridge's in its own and in its members': a collector adding every
+  interface up counts such traffic twice or more;
 - **no counters the host does not keep** - multicast and broadcast apart, unknown protocols and drops out
   go as not available; errors and drops are the host interface's, not the switch chip's or the
   coprocessor's own (the XGS 3300's port errors are on XGS: Ports);

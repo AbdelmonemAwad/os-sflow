@@ -42,6 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'src', 'opnsense', 'scripts', 'sflow'))
 import agent                                                             # noqa: E402
 import counters                                                          # noqa: E402
+import hardware                                                          # noqa: E402
 import settings                                                          # noqa: E402
 import sflow                                                             # noqa: E402
 import status                                                            # noqa: E402
@@ -682,6 +683,229 @@ never = agent.Agent(config=os.path.join(work, 'order.xml'), project=PROJECT, rea
 r = never.round(send=False)
 check('a route to none, and none found before: the datagram says it has no agent address (type 0)',
       (r['agent'], agent_of(r)), (None, None))
+
+# a bridge: what the coprocessor forwarded on its members, added to its samples (hardware.py)
+check('lif_counted as each driver writes it: the XGS 3300\'s, the XGS 136\'s with the port\'s label, a port with no '
+      'interface left out', hardware.parse('oxp1  in 10 packets 15000 bytes  out 20 packets 1200 bytes\n'
+                                           'npup1 (Port1)  in 1 packets 2 bytes  out 3 packets 4 bytes\n'
+                                           '-  in 9 packets 9 bytes  out 9 packets 9 bytes\nnot a line\n'),
+      {'oxp1': (10, 15000, 20, 1200), 'npup1': (1, 2, 3, 4)})
+
+
+def sysctl_answers(table):
+    """A stand-in for counters.run: sysctl's answer for each node, or a failure, as table says."""
+    def run(argv):
+        node = argv[2].rsplit('.', 1)[0]
+        if node not in table:
+            raise counters.ReadError('/sbin/sysctl ended 1')
+        return table[node]
+    return run
+
+
+check('the driver attached read: the XGS 3300\'s node first, else the XGS 136\'s; lif_apply, then lif_counted',
+      (hardware.read(sysctl_answers({'dev.octep.0.dp': '1\noxp1  in 1 packets 2 bytes  out 3 packets 4 bytes\n\n'})),
+       hardware.read(sysctl_answers({'dev.npuep.0.flow': '0\nnpup8 (Port8)  in 5 packets 6 bytes  out 7 packets 8 bytes\n'})),
+       hardware.read(sysctl_answers({'dev.octep.0.dp': 'x\n'})), hardware.read(sysctl_answers({}))),
+      ((1, {'oxp1': (1, 2, 3, 4)}), (0, {'npup8': (5, 6, 7, 8)}), (None, {}), None))
+
+BRIDGED_IFCONFIG = """oxp0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:08
+	inet 192.0.2.1 netmask 0xffffff00 broadcast 192.0.2.255
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+oxp1: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:09
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+oxp2: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:0a
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+oxp3: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:0b
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+oxp4: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:15
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+oxp5: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:15
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+oxp3_vlan20: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:0b
+	inet 203.0.113.1 netmask 0xffffff00 broadcast 203.0.113.255
+	vlan: 20 vlanproto: 802.1q vlanpcp: 0 parent interface: oxp3
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+oxp2_vlan30: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:0a
+	vlan: 30 vlanproto: 802.1q vlanpcp: 0 parent interface: oxp2
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+lagg0: flags=1008943<UP,BROADCAST,RUNNING,PROMISC,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:15
+	laggproto lacp lagghash l2,l3,l4
+	laggport: oxp4 flags=1c<ACTIVE,COLLECTING,DISTRIBUTING>
+	laggport: oxp5 flags=1c<ACTIVE,COLLECTING,DISTRIBUTING>
+	media: Ethernet autoselect
+	status: active
+bridge0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:30
+	inet 198.51.100.1 netmask 0xffffff00 broadcast 198.51.100.255
+	id 02:00:00:00:00:30 priority 32768 hellotime 2 fwddelay 15
+	maxage 20 holdcnt 6 proto rstp maxaddr 2000 timeout 1200
+	root id 02:00:00:00:00:30 priority 32768 ifcost 0 port 0
+	bridge flags=0<>
+	member: lagg0 flags=143<LEARNING,DISCOVER,AUTOEDGE,AUTOPTP>
+	        port 21 priority 128 path cost 10000 proto rstp
+	        role designated state forwarding
+	member: oxp3 flags=143<LEARNING,DISCOVER,AUTOEDGE,AUTOPTP>
+	        port 11 priority 128 path cost 20000 proto rstp
+	        role designated state forwarding
+	member: oxp2 flags=143<LEARNING,DISCOVER,AUTOEDGE,AUTOPTP>
+	        port 10 priority 128 path cost 20000 proto rstp
+	        role designated state forwarding
+	member: oxp1 flags=143<LEARNING,DISCOVER,AUTOEDGE,AUTOPTP>
+	        port 9 priority 128 path cost 20000 proto rstp
+	        role designated state forwarding
+	groups: bridge
+bridge1: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 02:00:00:00:00:31
+	id 02:00:00:00:00:31 priority 32768 hellotime 2 fwddelay 15
+	maxage 20 holdcnt 6 proto rstp maxaddr 2000 timeout 1200
+	root id 02:00:00:00:00:31 priority 32768 ifcost 0 port 0
+	bridge flags=0<>
+	member: oxp2_vlan30 flags=143<LEARNING,DISCOVER,AUTOEDGE,AUTOPTP>
+	        port 22 priority 128 path cost 20000 proto rstp
+	groups: bridge
+"""
+BRIDGED_CONFIG = """<?xml version="1.0"?>
+<opnsense>
+  <interfaces>
+    <wan><enable>1</enable><if>oxp0</if><descr>WAN</descr></wan>
+    <lan><enable>1</enable><if>bridge0</if><descr>LANBRIDGE</descr></lan>
+    <opt1><enable>1</enable><if>oxp3_vlan20</if><descr>GUESTS</descr></opt1>
+    <opt2><enable>1</enable><if>bridge1</if><descr>VLANBRIDGE</descr></opt2>
+  </interfaces>
+  <OPNsense>
+    <Sflow version="1.0.0"><general><enabled>1</enabled><collectors>%s</collectors><interfaces/><interval>20</interval>
+      <agent/></general></Sflow>
+    <XGS version="1.3.0"><general><count_ports>1</count_ports></general></XGS>
+  </OPNsense>
+</opnsense>
+"""
+bridged_views = counters.parse_ifconfig(BRIDGED_IFCONFIG)
+check('ifconfig: a bridge\'s members, a lagg\'s ports, a VLAN\'s parent',
+      (bridged_views['bridge0']['members'], bridged_views['lagg0']['ports'], bridged_views['oxp3_vlan20']['parent'],
+       bridged_views['bridge1']['members'], bridged_views['oxp1']['members'], bridged_views['oxp1']['parent']),
+      (['lagg0', 'oxp3', 'oxp2', 'oxp1'], ['oxp4', 'oxp5'], 'oxp3', ['oxp2_vlan30'], [], None))
+check('a bridge\'s share: its member ports and its lagg\'s ports; not a member with a VLAN of its own on it, which the '
+      'coprocessor counts to the port; one whose VLAN is a bridge\'s member counted; a bridge of VLANs none',
+      (hardware.members('bridge0', bridged_views), hardware.members('bridge1', bridged_views)),
+      ((['oxp4', 'oxp5', 'oxp2', 'oxp1'], ['oxp3']), ([], [])))
+tagged_lagg = dict(bridged_views, oxp5_vlan40=dict(bridged_views['oxp3_vlan20'], parent='oxp5'))
+check('a lagg\'s port with a VLAN of its own on it: that port left out, named with its lagg',
+      hardware.members('bridge0', tagged_lagg), (['oxp4', 'oxp2', 'oxp1'], ['lagg0 (oxp5)', 'oxp3']))
+
+
+def bridged_netstat(own):
+    """netstat's link rows: every interface, bridge0's counters as own gives them (bytes in and out,
+    packets in and out)"""
+    rows = []
+    for name, index in (('oxp0', 8), ('oxp1', 9), ('oxp2', 10), ('oxp3', 11), ('oxp4', 12), ('oxp5', 13),
+                        ('oxp3_vlan20', 20), ('lagg0', 21), ('oxp2_vlan30', 22), ('bridge0', 30), ('bridge1', 31)):
+        ib, ob, ip, op = own if name == 'bridge0' else (5000, 6000, 50, 60)
+        rows.append({'name': name, 'flags': '0x8843', 'mtu': 1500, 'network': '<Link#%d>' % index,
+                     'received-packets': ip, 'received-errors': 0, 'dropped-packets': 0, 'received-bytes': ib,
+                     'sent-packets': op, 'send-errors': 0, 'sent-bytes': ob, 'collisions': 0})
+    return json.dumps({'statistics': {'interface': rows}})
+
+
+bridged = {'own': (1000, 2000, 10, 20), 'reading': None}
+asked_driver = []
+
+
+def bridged_counted():
+    asked_driver.append(1)
+    return bridged['reading']
+
+
+bridged_path = os.path.join(work, 'bridged.xml')
+with open(bridged_path, 'w', encoding='utf-8') as handle:
+    handle.write(BRIDGED_CONFIG % one.text)
+bridging = agent.Agent(config=bridged_path, project=PROJECT,
+                       read=lambda: (counters.parse_netstat(bridged_netstat(bridged['own'])),
+                                     counters.parse_ifconfig(BRIDGED_IFCONFIG)),
+                       clock=clock, uptime=lambda: 1, status=os.path.join(work, 'bridged.json'),
+                       probe=routes({'127.0.0.1': '127.0.0.1'}), mib=lambda index: None, counted=bridged_counted)
+
+
+def bridge_round(own, reading):
+    bridged['own'], bridged['reading'] = own, reading
+    r = bridging.round()
+    got = decode(one.take()[0])
+    mine = ifc(got)
+    return (r, [mine[30][k] for k in ('ifInOctets', 'ifOutOctets', 'ifInUcastPkts', 'ifOutUcastPkts')],
+            {s['index']: s['sequence'] for s in got['samples']})
+
+
+lif = {'oxp0': (1000, 1500000, 900, 60000), 'oxp1': (10, 15000, 20, 1200), 'oxp3': (5, 500, 5, 500),
+       'oxp4': (1, 100, 1, 100), 'oxp5': (2, 200, 2, 200)}
+del said[:]
+r, counts, sequences = bridge_round((1000, 2000, 10, 20), (1, dict(lif)))
+check('a bridge sent, os-xgs-npu there: its driver\'s record read; the first reading counts nothing, as a lagg counts a '
+      'port from when it joins', (len(asked_driver), counts), (1, [1000, 2000, 10, 20]))
+lan = next(i for i in r['interfaces'] if i['key'] == 'lan')
+check('the bridge in the status: its share added, from which ports, and the member left out',
+      lan['hardware'], {'state': 'added', 'ports': ['oxp4', 'oxp5', 'oxp2', 'oxp1'], 'left': ['oxp3']})
+check('the member left out said once in the system log', [m for m, _ in said if 'bridge' in m],
+      ['not in its bridge\'s samples, a VLAN being on it too, what the coprocessor forwards on: oxp3 in bridge0'])
+lif2 = dict(lif, oxp0=(1500, 2250000, 1300, 90000), oxp1=(110, 165000, 220, 13200), oxp2=(3, 300, 4, 400),
+            oxp3=(55, 5500, 55, 5500), oxp4=(8, 800, 9, 900), oxp5=(11, 1100, 12, 1200))
+del said[:]
+r, counts, sequences = bridge_round((1100, 2200, 11, 22), (1, lif2))
+check('the next round: the bridge\'s own counters with what came in on its members and left by them since - oxp1, a '
+      'port first seen in the driver\'s record (oxp2), the lagg\'s ports; not oxp3, not WAN', counts,
+      [1100 + 150000 + 300 + 700 + 900, 2200 + 12000 + 400 + 800 + 1000, 11 + 100 + 3 + 7 + 9, 22 + 200 + 4 + 8 + 10])
+check('its sample sequence going on, nothing said again', (sequences[30], said), (2, []))
+vlanbridge = next(i for i in r['interfaces'] if i['key'] == 'opt2')
+check('a bridge of VLANs, which the host carries: its own counters', (vlanbridge['in_bytes'], vlanbridge['hardware']['ports']),
+      (5000, []))
+lif3 = {k: (a + 10, b + 1000, c + 10, d + 1000) for k, (a, b, c, d) in lif2.items()}
+r, counts3, sequences = bridge_round((1100, 2200, 11, 22), (0, lif3))
+check('the driver adding nothing to the ports (lif_apply 0): nothing added to the bridge either',
+      (counts3, next(i for i in r['interfaces'] if i['key'] == 'lan')['hardware']['state']), (counts, 'off'))
+del said[:]
+r, counts4, sequences = bridge_round((1100, 2200, 11, 22), None)
+check('the driver\'s record not read: the bridge as it was, said once', (counts4, [m for m, e in said if e],
+                                                                        next(i for i in r['interfaces'] if i['key'] == 'lan')['hardware']['state']),
+      (counts, ['the coprocessor\'s port counts could not be read: a bridge\'s samples take them when they are read again'],
+       'unread'))
+lif5 = dict(lif3, oxp1=(lif3['oxp1'][0] + 1, lif3['oxp1'][1] + 100, lif3['oxp1'][2] + 1, lif3['oxp1'][3] + 100))
+del said[:]
+r, counts5, sequences = bridge_round((1100, 2200, 11, 22), (1, lif5))
+check('read again: what came since the last reading added whole, and said',
+      (counts5, said), ([counts[0] + 100, counts[1] + 100, counts[2] + 1, counts[3] + 1],
+                        [('the coprocessor\'s port counts are read again', False)]))
+r, counts6, sequences = bridge_round((10, 20, 1, 2), (1, lif5))
+check('the bridge made again (its own counters back): its share from nothing, its sample sequence from 1',
+      (counts6, sequences[30]), ([10, 20, 1, 2], 1))
+del asked_driver[:]
+plain_bridge = agent.Agent(config=bridged_path, project=NO_PROJECT,
+                           read=lambda: (counters.parse_netstat(bridged_netstat((1, 2, 3, 4))),
+                                         counters.parse_ifconfig(BRIDGED_IFCONFIG)),
+                           clock=clock, uptime=lambda: 1, status=os.path.join(work, 'plain-bridge.json'),
+                           probe=routes({'127.0.0.1': '127.0.0.1'}), mib=lambda index: None, counted=bridged_counted)
+plain = plain_bridge.round(send=False)
+nobridge = agent.Agent(config=config(path=os.path.join(work, 'nobridge.xml'), collectors=one.text), project=PROJECT,
+                       read=reading(), clock=clock, uptime=lambda: 1, status=os.path.join(work, 'nobridge.json'),
+                       probe=routes({'127.0.0.1': '127.0.0.1'}), mib=lambda index: None, counted=bridged_counted)
+nobridge.round(send=False)
+check('without os-xgs-npu, or with no bridge sent: its driver never asked, the bridge\'s own counters',
+      (asked_driver, next(i for i in plain['interfaces'] if i['key'] == 'lan')['in_bytes'],
+       'hardware' in next(i for i in plain['interfaces'] if i['key'] == 'lan')), ([], 1, False))
 
 # the status file
 box.config = config(collectors=one.text)

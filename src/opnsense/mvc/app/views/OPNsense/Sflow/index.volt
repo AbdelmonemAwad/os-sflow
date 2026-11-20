@@ -108,7 +108,7 @@
             if (!data || !data.state || data.state === 'unreadable') {
                 $cards.append(card('bad', 'fa-square-rss', "{{ lang._('sFlow') }}", "{{ lang._('Its status could not be read.') }}",
                     data && data.error ? data.error.message : ''));
-                $.each(['#sf-xgs', '#sf-alone', '#sf-sent', '#sf-missing', '#sf-refused', '#sf-errors'], function (i, id) {
+                $.each(['#sf-xgs', '#sf-alone', '#sf-sent', '#sf-bridges', '#sf-missing', '#sf-refused', '#sf-errors'], function (i, id) {
                     $(id).hide();
                 });
                 return;
@@ -146,6 +146,12 @@
             $('#sf-alone').toggle(!data.xgs);
             line('#sf-sent', "{{ lang._('Sent, each under the index a collector shows it by:') }}",
                 data.enabled ? $.map(data.interfaces || [], named) : []);
+            /* a bridge's members whose share of the traffic in hardware is not in its samples (hardware.py) */
+            line('#sf-bridges', "{{ lang._('Bridge members whose traffic in hardware is not in their bridge\'s samples, as each carries a VLAN the coprocessor counts with it:') }}",
+                data.enabled ? $.map(data.interfaces || [], function (i) {
+                    return i.hardware && i.hardware.left && i.hardware.left.length ?
+                        $.map(i.hardware.left, plain).join(', ') + ' (' + plain(i.descr) + ' ' + plain(i.device) + ')' : null;
+                }) : []);
             line('#sf-missing', "{{ lang._('Not found on this firewall, so not sent:') }}",
                 data.enabled ? $.map(data.missing || [], named) : []);
             line('#sf-refused', "{{ lang._('Left out of Collectors, as the agent cannot send to them:') }}",
@@ -198,9 +204,10 @@
 <div class="text-muted clearfix sf-lines">
     <button id="refreshAct" class="btn btn-default btn-xs pull-right" type="button" title="{{ lang._('Refresh') }}"><i class="fa fa-fw fa-refresh"></i></button>
     <div>{{ lang._('Counter samples only: each interface\'s counters, no packet sampled - a collector gets the volume of each interface, not its flows.') }}</div>
-    <div id="sf-xgs" style="display: none;">{{ lang._('With os-xgs-npu, what the coprocessor forwards itself is added to each interface\'s counters (XGS: Settings, Count hardware traffic on the interfaces), so the samples count the traffic in hardware as well as what crosses this firewall.') }}</div>
+    <div id="sf-xgs" style="display: none;">{{ lang._('With os-xgs-npu, what the coprocessor forwards itself is counted too (XGS: Settings, Count hardware traffic on the interfaces): os-xgs-npu adds it to the port it crossed and to its VLAN, a lagg has its ports\' share, and the agent adds a bridge\'s members\' share to the bridge - so the samples count the traffic in hardware as well as what crosses this firewall.') }}</div>
     <div id="sf-alone" style="display: none;">{{ lang._('Without os-xgs-npu all traffic crosses this firewall, and the interfaces\' own counters count it.') }}</div>
     <div id="sf-sent" style="display: none;"></div>
+    <div id="sf-bridges" class="text-warning" style="display: none;"></div>
     <div id="sf-missing" class="text-warning" style="display: none;"></div>
     <div id="sf-refused" class="text-warning" style="display: none;"></div>
     <div id="sf-errors" class="text-warning" style="display: none;"></div>

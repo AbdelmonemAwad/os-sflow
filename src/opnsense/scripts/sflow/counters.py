@@ -149,7 +149,9 @@ def media_active(line):
 
 def parse_ifconfig(text):
     """{name: {'flags', 'up', 'running', 'promisc', 'active', 'speed', 'duplex', 'status', 'type',
-    'inet', 'inet6'}} from `ifconfig -a`. 'status' is ifconfig's word - active, no carrier - or None
+    'inet', 'inet6', 'members', 'ports', 'parent'}} from `ifconfig -a`. 'members' are a bridge's ("member:"
+    lines), 'ports' a lagg's ("laggport:"), 'parent' a VLAN's ("parent interface:"), for hardware.py's
+    share of a bridge. 'status' is ifconfig's word - active, no carrier - or None
     where it prints none; 'inet' and 'inet6' are the interface's own addresses in order, a CARP virtual
     address (vhid) left out, and IPv6 ones that are link-local, tentative, duplicated or detached too,
     and those deprecated, temporary (RFC 4941's privacy addresses) or anycast: an agent's address is to
@@ -165,6 +167,7 @@ def parse_ifconfig(text):
             current = out[name] = {
                 'flags': words, 'up': 'UP' in words, 'running': 'RUNNING' in words, 'promisc': 'PROMISC' in words,
                 'active': None, 'speed': 0, 'duplex': 0, 'status': None, 'type': OTHER, 'inet': [], 'inet6': [],
+                'members': [], 'ports': [], 'parent': None,
             }
             marks[name] = set()
             continue
@@ -176,10 +179,17 @@ def parse_ifconfig(text):
             mark.add('ether')
         elif body.startswith('vlan: '):
             mark.add('vlan')
+            parent = re.search(r'parent interface: (\S+)', body)
+            if parent and parent.group(1) != '<none>':
+                current['parent'] = parent.group(1)
         elif body.startswith('laggproto '):
             mark.add('lagg')
+        elif body.startswith('laggport: '):
+            current['ports'].append(body.split()[1])
         elif body.startswith('id ') and ' priority ' in body:
             mark.add('bridge')
+        elif body.startswith('member: '):
+            current['members'].append(body.split()[1])
         elif body.startswith('media:'):
             current['active'] = media_active(body)
             current['speed'] = speed(current['active'])
