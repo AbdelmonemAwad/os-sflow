@@ -7,16 +7,23 @@ name: checks
 # What a change to this plugin has to survive before it can be merged.
 #
 # Everything here is cheap and deterministic: it parses files and compares them with
-# each other. There is no OPNsense to install on a GitHub runner and no appliance to
-# measure, so this does not pretend to test behaviour - it catches the mistakes that
-# have actually happened while this plugin was being written:
+# each other, and runs the plugin's scripts with stand-ins for what only a firewall has.
+# There is no OPNsense to install on a GitHub runner and no appliance to measure, so this
+# does not pretend to measure behaviour on one - it catches the mistakes that have
+# actually happened while this plugin's family was being written:
 #
 #   * a template that no longer compiles, which takes the whole page to the crash
 #     reporter and tells the reader nothing;
 #   * a shell script or Python file with a syntax error, found after it was installed;
-#   * a string added to the page or to a data file and never translated, which shows
-#     up as one English sentence in the middle of an Arabic page;
+#   * a string added to the page, a form, the model, the menu or the hook and never
+#     translated, which shows up as one English sentence in the middle of an Arabic page;
 #   * an address from the machine this was written on, left in an example.
+#
+# And what this plugin adds: the datagrams it sends, read back by a decoder written from sFlow
+# version 5's own XDR, on FreeBSD 15.1's netstat and ifconfig as fixtures (every address a
+# documentation one), with collectors on the loopback; the model's checks and its XML in step with
+# the agent's; the page's API through stand-ins of OPNsense's MVC; the page's script under node; and
+# the install, the removal and the rc script run in a temporary root.
 
 on:
   push:
@@ -28,6 +35,51 @@ permissions:
   contents: read
 
 jobs:
+  signed-releases:
+    name: signed releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # A release is installed only as its owner signed it (SIGNED RELEASES in self-update.py):
+      # what a check takes and refuses, and what an update installs. OpenSSL is the runner's.
+      - name: self-update.py takes a release only as signed
+        run: python3 tools/test-self-update.py
+
+  plugin:
+    name: sflow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # What the agent reads, what it builds and what it sends: netstat's and ifconfig's answers as
+      # FreeBSD 15.1 gives them (tools/fixtures), the datagrams read back by a decoder written from the
+      # specification, collectors on the loopback, the rounds, the loop and the page's status.
+      - name: The agent, its datagrams read back from the specification
+        run: python3 tools/test-sflow.py
+
+      # Two collectors at most, one the agent can send to, none twice, one while on; the model's XML
+      # in step with settings.py.
+      - name: The model's own checks
+        run: php tools/test-model.php
+
+      # The status passed on, Apply's order on and off, Settings on the plugin's model.
+      - name: The page's API
+        run: php tools/test-mvc.php
+
+      # The page's script, compiled as OPNsense would in English, run with a stand-in jQuery.
+      - name: The page's script, under node
+        run: node tools/test-page.js
+
+      # install/install.sh copies src/ whole; install/uninstall.sh names what it removes.
+      - name: Every file the installer lays down is removed by the uninstaller
+        run: sh tools/check-uninstall.sh .
+
+      # The installer, the removal, the package's scripts, place-menu.sh and the rc script, run in a
+      # temporary root with stand-ins for service, configctl, pkill, daemon and rc.subr.
+      - name: Install, removal, menu and the rc script, in a temporary root
+        run: python3 tools/test-install.py
+
   syntax:
     name: syntax
     runs-on: ubuntu-latest
@@ -48,14 +100,16 @@ jobs:
       - name: PHP
         run: |
           shopt -s globstar nullglob
-          files=(src/**/*.php)
+          # .inc too: plugins.inc.d's hook is PHP that OPNsense includes, and an error in it stops
+          # what includes it; and the tests, which are PHP the checks run.
+          files=(src/**/*.php src/**/*.inc tools/**/*.php)
           [ ${#files[@]} -gt 0 ] || { echo "no PHP here"; exit 0; }
           for f in "${files[@]}"; do php -l "$f"; done
 
       - name: XML
         run: |
           shopt -s globstar nullglob
-          files=(src/**/*.xml)
+          files=(src/**/*.xml tools/**/*.xml)
           [ ${#files[@]} -gt 0 ] || { echo "no XML here"; exit 0; }
           for f in "${files[@]}"; do
             python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$f"
@@ -65,7 +119,7 @@ jobs:
       # Well-formed is not enough for one of those files. A comment inside a widget's
       # <translations> element reaches gettext() as a value; two of them reach it as an
       # array, and the TypeError that follows empties every dashboard in the GUI with
-      # nothing in any log naming the file. This plugin was one comment away from it.
+      # nothing in any log naming the file.
       - name: Widget metadata
         run: |
           [ -f tools/check-widget-metadata.py ] || { echo "no widget here"; exit 0; }
@@ -81,6 +135,9 @@ jobs:
             echo "ok $f"
           done
 
+      - name: JavaScript
+        run: node --check tools/test-page.js
+
       - name: Shell
         run: |
           shopt -s globstar nullglob
@@ -88,7 +145,7 @@ jobs:
           # at boot, pkg/ is run by pkg(8) as root in the middle of an install or a
           # removal, and tools/ is run on the firewall by whoever is building a package.
           # Every one of them is a place where a syntax error is found too late.
-          for f in install/*.sh tools/*.sh pkg/*.sh src/etc/rc.d/* src/etc/rc.syshook.d/**/*; do
+          for f in install/*.sh tools/*.sh pkg/*.sh src/etc/rc.d/* src/etc/rc.syshook.d/**/* src/opnsense/scripts/**/*.sh; do
             [ -f "$f" ] || continue
             head -n1 "$f" | grep -q '^#!' || continue
             sh -n "$f" && echo "ok $f"
@@ -117,16 +174,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Text that lives in a data file reaches the page through a generated map. A note
-      # added to a JSON file and not regenerated here comes out in English on an Arabic
-      # page, and nothing in the build says so. That is the bug this step exists for; it
-      # has happened.
-      - name: The generated data-string map is current
-        run: |
-          [ -f tools/gen-data-strings.py ] || { echo "not this plugin"; exit 0; }
-          python3 tools/gen-data-strings.py --check
-
-      - name: Every string the page asks for is in the catalogue
+      # The page's lang._(), the forms' labels, help and hints, the model's messages, the menu, the
+      # ACL and the PHP's gettext() - the service's name among them: each string OPNsense passes
+      # through gettext is in source.json, and has its Arabic in opnsense-arabic.
+      - name: Every string the GUI shows is in the catalogue
+        # A contributor's pull request (from a fork) and main may carry a string whose Arabic follows
+        # later (CONTRIBUTING.md): a warning there; on a branch of this repository a failure, as before.
+        env:
+          ARABIC_LATER: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) && '1' || '' }}
         run: |
           [ -f tools/check-strings.py ] || { echo "not this plugin"; exit 0; }
           python3 tools/check-strings.py
