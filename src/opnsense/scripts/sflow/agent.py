@@ -44,6 +44,7 @@ holds it, waits for it to end.
 import errno
 import json
 import os
+import random
 import signal
 import socket
 import sys
@@ -513,12 +514,18 @@ class Agent:
             self.say('status', 'its status could not be written: %s' % error_text(exc))
 
 
-def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic, woken=lambda: False):
+def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic, woken=lambda: False, phase=random.random):
     """A round at once, then one each interval, until stopped() says so; a round that fails ends
-    nothing. Each wait sleeps, a second at most at a time, so a stop is taken within a second - and so
-    is woken(), Settings' Apply: config.xml read again and a round at once, the next an interval
+    nothing. The first wait is of a random length, from half an interval to one and a half (phase()
+    in [0, 1)), so two agents started together - a CARP pair after a power cut - do not read and send
+    at one instant ever after: sFlow version 5 asks an agent to start each counter source at "a
+    different start time (preferably randomly) so that counter sampling is not synchronised within an
+    agent or between agents" - between agents, here; within one, every interface is read at once, by one
+    netstat a round. Each wait sleeps, a second at most at a time, so a stop is taken within a second -
+    and so is woken(), Settings' Apply: config.xml read again and a round at once, the next an interval
     after it."""
     due = monotonic()
+    first = True
     while not stopped():
         try:
             status = agent.round()
@@ -528,6 +535,10 @@ def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic, woken=lamb
                 'message': 'a round failed: %s' % exc.__class__.__name__}}
             agent.say('round', 'a round failed: %s' % exc.__class__.__name__)
         agent.keep(status)
+        if first:
+            # the interval the settings give, now that the first round has read them
+            due += agent.interval() * (phase() - 0.5)
+            first = False
         due += agent.interval()
         now = monotonic()
         if due <= now:

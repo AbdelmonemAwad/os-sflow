@@ -1000,7 +1000,7 @@ class Counting:
 loop = Loop(4, fail_at=(2,))
 counting = Counting(loop)
 del said[:]
-agent.serve(counting, lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.monotonic)
+agent.serve(counting, lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.monotonic, phase=lambda: 0.5)
 check('the loop: a round at once, then one each 20 s; a round that fails ends nothing',
       (loop.rounds, len(counting.kept), counting.kept[1]['error']['message'], said),
       ([0.0, 20.0, 40.0, 60.0], 4, 'a round failed: RuntimeError', [('a round failed: RuntimeError', True)]))
@@ -1009,7 +1009,7 @@ check('a round that fails: its code and what it was', (counting.kept[1]['error']
 check('each wait a second at most', max(loop.sleeps) <= 1.0, True)
 loop = Loop(100)
 stop_at = [2.5]
-agent.serve(Counting(loop), lambda: loop.now >= stop_at[0], sleep=loop.sleep, monotonic=loop.monotonic)
+agent.serve(Counting(loop), lambda: loop.now >= stop_at[0], sleep=loop.sleep, monotonic=loop.monotonic, phase=lambda: 0.5)
 check('a stop asked mid-wait is taken within a second', (loop.rounds, loop.now <= stop_at[0] + 1.0), ([0.0], True))
 loop = Loop(4)
 wake_at = [25.0]
@@ -1022,9 +1022,17 @@ def woken():
     return False
 
 
-agent.serve(Counting(loop), lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.monotonic, woken=woken)
+agent.serve(Counting(loop), lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.monotonic, woken=woken,
+            phase=lambda: 0.5)
 check('Settings\' Apply in a wait: config.xml read again and a round at once, the next an interval after it',
       (loop.rounds, loop.reloads), ([0.0, 20.0, 25.0, 45.0], [25.0]))
+phases = []
+for at in (0.0, 0.999):
+    loop = Loop(3)
+    agent.serve(Counting(loop), lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.monotonic, phase=lambda: at)
+    phases.append([round(r, 1) for r in loop.rounds])
+check('the first wait half an interval to one and a half, at random, so agents started together do not send together; '
+      'then one each interval', phases, [[0.0, 10.0, 30.0], [0.0, 30.0, 50.0]])
 check('uptime: milliseconds, 32 bits', 0 <= agent.uptime_ms() <= ALL32, True)
 check('an error said by its name and the system\'s words', (agent.error_text(OSError(errno.ECONNREFUSED, 'x')),
                                                            agent.error_text(RuntimeError())),

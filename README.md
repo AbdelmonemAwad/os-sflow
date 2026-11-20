@@ -45,9 +45,14 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   where neither says one - a bridge. The kernel's record also says when the interface was attached: one
   made again starts its sample sequence again at 1, even where its counts are already past the old
   ones;
-- **the interval** - 20 s by default, 5 to 120. At most 120 because the packet counts sFlow carries are
-  32 bits: at 10 Gbit/s of the smallest frames such a count goes round in 288 s, and a collector sees
-  every turn only with a sample inside each;
+- **the interval** - 20 s by default, 5 to 120 - sFlow version 5 speaks of "typical counter polling
+  intervals between 20 to 120 seconds". At most 120 because the packet counts sFlow carries are 32 bits:
+  at 10 Gbit/s of the smallest frames such a count goes round in 288 s, and a collector sees every turn
+  only with a sample inside each; on a faster link the turn is shorter - 115 s at 25 Gbit/s, 72 s at
+  40 Gbit/s - and the interval is to be below it. A round comes at once when the agent starts, and the
+  next after half an interval to one and a half, at random, so two firewalls started together do not
+  send together ever after (the specification asks that counter sampling not be synchronised between
+  agents); within one agent every interface is read at one time, by one netstat a round;
 - **the interfaces** - every assigned interface, VLANs among them, or those chosen in Settings; never
   os-xgs-npu's own links, the management link to the coprocessor (oxmgmt0, mvmgmt0) and its inspector's
   port (oxips0). Each goes under its interface index, the number a collector shows it by, which the page
