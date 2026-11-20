@@ -1,0 +1,407 @@
+#!/usr/local/bin/python3
+#-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+#
+"""The sFlow agent: every interval, each chosen interface's counters as one sFlow version 5 counter
+sample (if_counters), in datagrams sent over UDP to each collector. Counter samples only (settled
+point 1): no packet is sampled and nothing is captured, so no port is put in promiscuous mode (settled
+point 9).
+
+    agent.py run     the agent, as rc.d/sflow starts it under daemon(8): a round at once, then one each
+                     interval, until SIGTERM
+    agent.py show    one round as JSON, nothing sent: what the collectors would be given now
+
+What each round does: config.xml read again when it changed (the settings, which interfaces are
+assigned); one `netstat --libxo json -ibn` and one `ifconfig -a` (counters.py); for each interface to
+send, a counters_sample whose sequence number goes up by one each round and starts again at 1 when the
+interface's counters do - an interface made again, or another one in its index ("If the agent resets
+any of the counters then it must also reset the sequence_number", sFlow version 5); the samples in
+datagrams of at most 1,400 bytes, each datagram's sequence number one more than the last; the same
+datagrams to every collector; what happened written to /var/db/os-sflow/status.json for the page.
+
+The counters: octets and packets in and out, errors in and out and the drops in, as netstat gives them;
+what netstat does not split or give - multicast and broadcast, unknown protocols, drops out - goes as
+"not available", the maximum value, as the specification asks, and every packet is in the unicast
+count, as host-sflow, the sFlow authors' own agent, does where it cannot split them. Speed, duplex,
+status and the kind of interface come from ifconfig.
+
+It never ends on its own: a round that fails is said in the status and the system log, once while it
+lasts and again each hour, and the next round comes all the same.
+"""
+
+import errno
+import json
+import os
+import signal
+import socket
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import counters                                                          # noqa: E402
+import settings                                                          # noqa: E402
+import sflow                                                             # noqa: E402
+
+try:
+    import syslog
+except ImportError:                                 # not on a firewall: the tests' machines
+    syslog = None
+
+STATE_DIR = '/var/db/os-sflow'
+STATUS = STATE_DIR + '/status.json'
+AGAIN = 3600            # seconds: a failure that lasts is said in the system log again after this
+
+
+def log(message, error=False):
+    if syslog is None:
+        return
+    try:
+        syslog.openlog('sflow', syslog.LOG_PID, syslog.LOG_DAEMON)
+        syslog.syslog(syslog.LOG_ERR if error else syslog.LOG_NOTICE, message)
+    except Exception:                   # the log is no reason to stop sending
+        pass
+
+
+def uptime_ms():
+    """The firewall's time since it booted, in milliseconds, as sFlow's uptime has it (32 bits: it goes
+    round every 49.7 days). CLOCK_UPTIME on FreeBSD; where there is none, the monotonic clock."""
+    clock = getattr(time, 'CLOCK_UPTIME', None)
+    try:
+        seconds = time.clock_gettime(clock) if clock is not None else time.monotonic()
+    except (AttributeError, OSError):
+        seconds = time.monotonic()
+    return int(seconds * 1000) & sflow.UNKNOWN32
+
+
+def error_text(exc):
+    """An OSError as its errno's name and the system's words - EHOSTUNREACH: No route to host - else
+    the exception's class."""
+    code = getattr(exc, 'errno', None)
+    if code:
+        return '%s: %s' % (errno.errorcode.get(code, str(code)), os.strerror(code))
+    return exc.__class__.__name__
+
+
+def write_json(path, data):
+    """Written whole or not at all: a new file beside the old, then renamed over it."""
+    os.makedirs(os.path.dirname(path), mode=0o750, exist_ok=True)
+    temporary = '%s.%d.new' % (path, os.getpid())
+    with open(temporary, 'w', encoding='utf-8') as handle:
+        json.dump(data, handle, sort_keys=True)
+        handle.write('\n')
+    os.chmod(temporary, 0o640)
+    os.replace(temporary, path)
+
+
+class Agent:
+    """The agent's memory between rounds: the datagram sequence, each interface's sample sequence and
+    last counters, what was sent to each collector and how it went."""
+
+    def __init__(self, config=None, project=settings.PROJECT, read=counters.read, clock=time.time,
+                 uptime=uptime_ms, status=STATUS):
+        self.config = config or settings.CONFIG
+        self.project = project
+        self.read = read
+        self.clock = clock
+        self.uptime = uptime
+        self.status_path = status
+        self.started = clock()
+        self.sequence = 0               # the last datagram's sequence number
+        self.sources = {}               # interface index -> {'device', 'sequence', 'last'}
+        self.collectors = {}            # collector's text -> what was sent to it and how it went
+        self.views = {}                 # device -> ifconfig's last view of it
+        self.sockets = {}
+        self.conf = None
+        self.stamp = None
+        self.said = {}                  # what the system log was told -> when
+        self.rounds = 0
+        self.sent = 0
+        self.missing = None
+        self.summary = None
+
+    # -- the settings ------------------------------------------------------------------------------
+
+    def settings(self):
+        """The settings, read again only when config.xml changed - its time or size."""
+        try:
+            info = os.stat(self.config)
+            stamp = (info.st_mtime_ns, info.st_size)
+        except OSError:
+            stamp = None
+        if self.conf is None or stamp is None or stamp != self.stamp:
+            before = self.summary
+            self.conf = settings.read(self.config, self.project)
+            self.stamp = stamp
+            send, _ = settings.exported(self.conf)
+            self.summary = (self.conf['enabled'], self.conf['interval'], tuple(c['text'] for c in self.conf['collectors']),
+                            tuple(i['key'] for i in send))
+            if self.summary != before and self.conf['read']:
+                if self.conf['enabled'] and self.conf['collectors']:
+                    log('every %d s, the counters of %d interface(s) to %s' % (
+                        self.conf['interval'], len(send), ', '.join(c['text'] for c in self.conf['collectors'])))
+                elif self.conf['enabled']:
+                    log('on, with no collector to send to: nothing is sent')
+        return self.conf
+
+    def interval(self):
+        return (self.conf or {}).get('interval') or settings.INTERVAL
+
+    # -- the system log, once while a thing lasts ----------------------------------------------------
+
+    def say(self, key, message, error=True):
+        now = self.clock()
+        last = self.said.get(key)
+        if last is None or now - last >= AGAIN:
+            log(message, error)
+            self.said[key] = now
+
+    def clear(self, key, message):
+        if self.said.pop(key, None) is not None:
+            log(message)
+
+    # -- what is sent ----------------------------------------------------------------------------------
+
+    def values(self, link, view):
+        """if_counters' fields for one interface from netstat's link row and ifconfig's view of it."""
+        admin = bool(link['flags'] & counters.IFF_UP)
+        up = admin and counters.oper(link, view)
+        return {
+            'ifIndex': link['index'],
+            'ifType': view['type'] if view else counters.OTHER,
+            'ifSpeed': view['speed'] if view else 0,
+            'ifDirection': view['duplex'] if view else 0,
+            'ifStatus': (1 if admin else 0) | (2 if up else 0),
+            'ifInOctets': link['in_bytes'],
+            'ifInUcastPkts': link['in_packets'],
+            'ifInMulticastPkts': None,
+            'ifInBroadcastPkts': None,
+            'ifInDiscards': link['in_drops'],
+            'ifInErrors': link['in_errors'],
+            'ifInUnknownProtos': None,
+            'ifOutOctets': link['out_bytes'],
+            'ifOutUcastPkts': link['out_packets'],
+            'ifOutMulticastPkts': None,
+            'ifOutBroadcastPkts': None,
+            'ifOutDiscards': None,
+            'ifOutErrors': link['out_errors'],
+            'ifPromiscuousMode': 1 if link['flags'] & counters.IFF_PROMISC else 0,
+        }
+
+    def sample(self, entry, link, view):
+        """One counters_sample for an assigned interface, its sequence number moved on - or started
+        again at 1 where its counters went back or its index now names another interface."""
+        index = link['index']
+        last = (link['in_bytes'], link['out_bytes'], link['in_packets'], link['out_packets'])
+        source = self.sources.get(index)
+        if source is not None and (source['device'] != entry['device'] or any(
+                now is not None and then is not None and now < then for now, then in zip(last, source['last']))):
+            log('%s: its counters started again, and so does its sample sequence' % entry['device'])
+            source = None
+        if source is None:
+            source = {'device': entry['device'], 'sequence': 0, 'last': last}
+        source['sequence'] = (source['sequence'] + 1) & sflow.UNKNOWN32
+        source['last'] = last
+        self.sources[index] = source
+        values = self.values(link, view)
+        data = sflow.counters_sample(source['sequence'], index, [(sflow.IF_COUNTERS, sflow.if_counters(values))])
+        shown = {
+            'key': entry['key'], 'descr': entry['descr'], 'device': entry['device'], 'index': index,
+            'sequence': source['sequence'], 'type': values['ifType'], 'speed': values['ifSpeed'],
+            'admin': bool(values['ifStatus'] & 1), 'up': bool(values['ifStatus'] & 2),
+            'in_bytes': link['in_bytes'], 'out_bytes': link['out_bytes'],
+            'in_packets': link['in_packets'], 'out_packets': link['out_packets'],
+        }
+        return data, shown
+
+    def agent_address(self, conf, views):
+        """(the agent's address, how it was chosen). From Settings' interface: its first own IPv4
+        address, else its first IPv6 one - never a CARP address. Automatic, or where that interface has
+        none: the address this firewall sends from to the first collector. None where neither is known:
+        the datagram then says so (address type 0)."""
+        how = 'automatic'
+        if conf['agent']:
+            entry = next((i for i in conf['assigned'] if i['key'] == conf['agent']), None)
+            view = views.get(entry['device']) if entry else None
+            found = counters.first_address(view, 4) or counters.first_address(view, 6)
+            if found:
+                return found, 'interface'
+            how = 'automatic, the interface having no address'
+        if not conf['collectors']:
+            return None, how
+        first = conf['collectors'][0]
+        probe = None
+        try:
+            probe = socket.socket(socket.AF_INET if first['family'] == 4 else socket.AF_INET6, socket.SOCK_DGRAM)
+            probe.connect((first['address'], first['port']))
+            return probe.getsockname()[0].split('%', 1)[0], how
+        except OSError:
+            return None, how
+        finally:
+            if probe is not None:
+                probe.close()
+
+    def socket_for(self, family):
+        sock = self.sockets.get(family)
+        if sock is None:
+            sock = socket.socket(socket.AF_INET if family == 4 else socket.AF_INET6, socket.SOCK_DGRAM)
+            sock.settimeout(2)
+            self.sockets[family] = sock
+        return sock
+
+    def deliver(self, conf, grams, now):
+        """The datagrams to each collector, the same to all; what went and what failed kept per
+        collector. A collector that refuses one is not sent the rest of this round."""
+        known = set()
+        for collector in conf['collectors']:
+            known.add(collector['text'])
+            stats = self.collectors.setdefault(collector['text'], {
+                'sent': 0, 'bytes': 0, 'failed': 0, 'error': None, 'error_at': None, 'last': None})
+            for _, data in grams:
+                try:
+                    self.socket_for(collector['family']).sendto(data, (collector['address'], collector['port']))
+                except OSError as exc:
+                    stats['failed'] += 1
+                    stats['error'] = error_text(exc)
+                    stats['error_at'] = now
+                    self.say('send ' + collector['text'], '%s: not sent: %s' % (collector['text'], stats['error']))
+                    if isinstance(exc, socket.timeout) or getattr(exc, 'errno', None) in (errno.EBADF, errno.ENOTSOCK):
+                        self.close(collector['family'])
+                    break
+                stats['sent'] += 1
+                stats['bytes'] += len(data)
+                stats['last'] = now
+                self.sent += 1
+            else:
+                if grams and stats['error'] is not None:
+                    stats['error'] = None
+                    self.clear('send ' + collector['text'], '%s: sent again' % collector['text'])
+        for text in list(self.collectors):
+            if text not in known:
+                del self.collectors[text]
+
+    def close(self, family):
+        sock = self.sockets.pop(family, None)
+        if sock is not None:
+            sock.close()
+
+    # -- one round -------------------------------------------------------------------------------------
+
+    def round(self, send=True):
+        """Read, build and (with send) send one round; what happened, as the status file has it."""
+        now = self.clock()
+        self.rounds += 1
+        conf = self.settings()
+        status = {
+            'pid': os.getpid(), 'started': self.started, 'at': now, 'rounds': self.rounds,
+            'read': conf['read'], 'enabled': conf['enabled'], 'interval': conf['interval'],
+            'agent': None, 'how': None, 'interfaces': [], 'missing': [], 'datagrams': 0, 'bytes': 0,
+            'sequence': self.sequence, 'sent': self.sent, 'collectors': [], 'error': None,
+        }
+        if not conf['read']:
+            status['error'] = {'at': now, 'message': 'config.xml could not be read'}
+            self.say('config', 'config.xml could not be read: nothing sent')
+            return status
+        self.clear('config', 'config.xml read again')
+        if not conf['enabled'] or not conf['collectors']:
+            return status
+        send_to, left = settings.exported(conf)
+        try:
+            links, views = self.read()
+        except (counters.ReadError, ValueError) as exc:
+            message = str(exc) if isinstance(exc, counters.ReadError) else 'netstat\'s answer could not be read'
+            status['error'] = {'at': now, 'message': message}
+            self.say('read', 'the counters could not be read: %s - nothing sent' % message)
+            return status
+        self.clear('read', 'the counters are read again')
+        self.views.update(views)
+        samples, seen = [], set()
+        for entry in send_to:
+            link = links.get(entry['device'])
+            if link is None:
+                left.append(dict(entry))
+                continue
+            data, shown = self.sample(entry, link, self.views.get(entry['device']))
+            samples.append(data)
+            seen.add(link['index'])
+            status['interfaces'].append(shown)
+        for index in [i for i in self.sources if i not in seen]:
+            del self.sources[index]
+        status['missing'] = [{'key': i['key'], 'descr': i['descr'], 'device': i['device']} for i in left]
+        missing = tuple(sorted(i['key'] for i in left))
+        if missing != self.missing:
+            if missing:
+                log('not found to send: %s' % ', '.join('%s (%s)' % (i['key'], i['device'] or '-') for i in left))
+            self.missing = missing
+        status['agent'], status['how'] = self.agent_address(conf, self.views)
+        grams = sflow.datagrams(status['agent'], (self.sequence + 1) & sflow.UNKNOWN32, self.uptime(), samples)
+        if grams:
+            self.sequence = grams[-1][0]
+        status['datagrams'] = len(grams)
+        status['bytes'] = sum(len(g) for _, g in grams)
+        status['sequence'] = self.sequence
+        if send:
+            self.deliver(conf, grams, now)
+        status['sent'] = self.sent
+        status['collectors'] = [dict(self.collectors.get(c['text'], {}), text=c['text']) for c in conf['collectors']]
+        if not send:
+            status['preview'] = [{'sequence': s, 'bytes': len(g), 'hex': g.hex()} for s, g in grams]
+        return status
+
+    def keep(self, status):
+        try:
+            write_json(self.status_path, status)
+        except OSError as exc:
+            self.say('status', 'its status could not be written: %s' % error_text(exc))
+
+
+def serve(agent, stopped, sleep=time.sleep, monotonic=time.monotonic):
+    """A round at once, then one each interval, until stopped() says so; a round that fails ends
+    nothing. Each wait sleeps, a second at most at a time, so a stop is taken within a second."""
+    due = monotonic()
+    while not stopped():
+        try:
+            status = agent.round()
+        except Exception as exc:        # never the end of the agent: said, and the next round comes
+            status = {'pid': os.getpid(), 'started': agent.started, 'at': agent.clock(), 'error': {
+                'at': agent.clock(), 'message': 'a round failed: %s' % exc.__class__.__name__}}
+            agent.say('round', 'a round failed: %s' % exc.__class__.__name__)
+        agent.keep(status)
+        due += agent.interval()
+        now = monotonic()
+        if due <= now:
+            due = now + agent.interval()
+        while not stopped():
+            left = due - monotonic()
+            if left <= 0:
+                break
+            sleep(min(1.0, left))
+
+
+def main(argv):
+    command = argv[1] if len(argv) > 1 else ''
+    if command == 'show':
+        try:
+            print(json.dumps(Agent().round(send=False), sort_keys=True))
+        except Exception as exc:
+            print(json.dumps({'error': {'at': int(time.time()), 'message': exc.__class__.__name__}}))
+        return 0
+    if command == 'run':
+        stop = []
+
+        def ask_stop(number, frame):
+            stop.append(number)
+
+        signal.signal(signal.SIGTERM, ask_stop)
+        signal.signal(signal.SIGINT, ask_stop)
+        agent = Agent()
+        log('started')
+        serve(agent, lambda: bool(stop))
+        log('stopped')
+        return 0
+    print('usage: agent.py run | show', file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

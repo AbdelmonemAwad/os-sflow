@@ -1,0 +1,701 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+"""The agent away from a firewall: what it reads, what it builds, what it sends and what it says.
+
+The datagrams are decoded here by a reader written again from sFlow version 5's own XDR
+(https://sflow.org/sflow_version_5.txt), not from sflow.py, so a field out of its place or a length
+wrong is caught rather than agreed with. What a firewall has and a test machine has not is a fixture:
+`netstat --libxo json -ibn` and `ifconfig -a` as FreeBSD 15.1 prints them, with the field names phase 0
+read on the second XGS 3300 (tools/fixtures/netstat-15.1.json, ifconfig-15.1.txt), and a config.xml
+(tools/fixtures/config.xml) - every address a documentation one. The collectors are sockets of this
+test on the loopback.
+
+What is checked: the encoding - every field of if_counters where the specification has it, unknown
+counters all ones and unknown values 0, the address union, the datagrams split at 1,400 bytes; netstat's
+link rows and ifconfig's media, status and kinds; the collectors as the page takes them and the
+interfaces to send - every assigned one or those chosen, never os-xgs-npu's own links nor OPNsense's
+dynamic ones; the rounds - sequence numbers per interface and per datagram, started again where an
+interface's counters do or its index names another, a 32-bit count that went round, the same datagrams
+to two collectors, a collector that refuses and comes back, an interface not there, netstat failing,
+ifconfig failing, off, no collector, config.xml unreadable; the agent's address; the system log told
+once while a failure lasts; the status file; the loop's rounds, its stop within a second and a round
+that fails; the page's status; and the command lines.
+
+    python3 tools/test-sflow.py"""
+import errno
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import stat
+import struct
+import sys
+import tempfile
+from contextlib import redirect_stdout
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'src', 'opnsense', 'scripts', 'sflow'))
+import agent                                                             # noqa: E402
+import counters                                                          # noqa: E402
+import settings                                                          # noqa: E402
+import sflow                                                             # noqa: E402
+import status                                                            # noqa: E402
+
+FIXTURES = os.path.join(ROOT, 'tools', 'fixtures')
+NETSTAT = open(os.path.join(FIXTURES, 'netstat-15.1.json'), encoding='utf-8').read()
+IFCONFIG = open(os.path.join(FIXTURES, 'ifconfig-15.1.txt'), encoding='utf-8').read()
+CONFIG = open(os.path.join(FIXTURES, 'config.xml'), encoding='utf-8').read()
+
+failures = 0
+checks = 0
+
+
+def check(name, got, want):
+    global failures, checks
+    checks += 1
+    ok = got == want
+    failures += 0 if ok else 1
+    print('%s %s%s' % ('ok  ' if ok else 'FAIL', name, '' if ok else ' - got %r, want %r' % (got, want)))
+
+
+# --- sFlow version 5, read back from the specification's XDR --------------------------------------------
+
+ALL32 = 2 ** 32 - 1
+ALL64 = 2 ** 64 - 1
+# struct if_counters, as the specification writes it
+IF_COUNTERS = [('ifIndex', 4), ('ifType', 4), ('ifSpeed', 8), ('ifDirection', 4), ('ifStatus', 4),
+               ('ifInOctets', 8), ('ifInUcastPkts', 4), ('ifInMulticastPkts', 4), ('ifInBroadcastPkts', 4),
+               ('ifInDiscards', 4), ('ifInErrors', 4), ('ifInUnknownProtos', 4), ('ifOutOctets', 8),
+               ('ifOutUcastPkts', 4), ('ifOutMulticastPkts', 4), ('ifOutBroadcastPkts', 4), ('ifOutDiscards', 4),
+               ('ifOutErrors', 4), ('ifPromiscuousMode', 4)]
+
+
+class Xdr:
+    def __init__(self, data):
+        self.data = data
+        self.at = 0
+
+    def u32(self):
+        value = struct.unpack_from('>I', self.data, self.at)[0]
+        self.at += 4
+        return value
+
+    def u64(self):
+        value = struct.unpack_from('>Q', self.data, self.at)[0]
+        self.at += 8
+        return value
+
+    def opaque(self):
+        size = self.u32()
+        body = self.data[self.at:self.at + size]
+        if len(body) != size:
+            raise ValueError('opaque past the end')
+        self.at += size + (-size % 4)
+        return body
+
+    def address(self):
+        kind = self.u32()
+        if kind == 0:
+            return None
+        size = {1: 4, 2: 16}[kind]
+        raw = self.data[self.at:self.at + size]
+        self.at += size
+        return socket.inet_ntop(socket.AF_INET if kind == 1 else socket.AF_INET6, raw)
+
+    def end(self):
+        if self.at != len(self.data):
+            raise ValueError('%d bytes left' % (len(self.data) - self.at))
+
+
+def decode(data):
+    """A datagram: {'version', 'agent', 'sub_agent', 'sequence', 'uptime', 'samples': [{'sequence',
+    'source_type', 'index', 'records': [{'format', 'counters' | 'raw'}]}]}"""
+    x = Xdr(data)
+    out = {'version': x.u32(), 'agent': x.address(), 'sub_agent': x.u32(), 'sequence': x.u32(), 'uptime': x.u32(),
+           'samples': []}
+    for _ in range(x.u32()):
+        kind = x.u32()
+        body = Xdr(x.opaque())
+        if kind != 2:
+            out['samples'].append({'kind': kind})
+            continue
+        sample = {'sequence': body.u32()}
+        source = body.u32()
+        sample['source_type'], sample['index'] = source >> 24, source & 0xFFFFFF
+        sample['records'] = []
+        for _ in range(body.u32()):
+            record = {'format': body.u32()}
+            raw = body.opaque()
+            if record['format'] == 1:
+                fields = Xdr(raw)
+                record['counters'] = {name: (fields.u64() if size == 8 else fields.u32()) for name, size in IF_COUNTERS}
+                fields.end()
+            else:
+                record['raw'] = raw
+            sample['records'].append(record)
+        body.end()
+        out['samples'].append(sample)
+    x.end()
+    return out
+
+
+def ifc(datagram):
+    """{index: if_counters} of a decoded datagram"""
+    return {s['index']: s['records'][0]['counters'] for s in datagram['samples']}
+
+
+# --- the encoding ---------------------------------------------------------------------------------------
+
+values = {'ifIndex': 8, 'ifType': 6, 'ifSpeed': 10 ** 10, 'ifDirection': 1, 'ifStatus': 3, 'ifInOctets': 2 ** 40 + 7,
+          'ifInUcastPkts': 2 ** 32 + 5, 'ifInDiscards': 1, 'ifInErrors': 2, 'ifOutOctets': 99, 'ifOutUcastPkts': 98,
+          'ifOutErrors': 3, 'ifPromiscuousMode': 1}
+raw = sflow.if_counters(values)
+check('if_counters: 88 bytes, as the specification adds up', len(raw), 88)
+back = {name: (struct.unpack_from('>Q' if size == 8 else '>I', raw, sum(s for _, s in IF_COUNTERS[:i]))[0])
+        for i, (name, size) in enumerate(IF_COUNTERS)}
+check('if_counters: each field where the specification has it, a 32-bit count taken round',
+      [back[k] for k in ('ifIndex', 'ifType', 'ifSpeed', 'ifDirection', 'ifStatus', 'ifInOctets', 'ifInUcastPkts',
+                         'ifInDiscards', 'ifInErrors', 'ifOutOctets', 'ifOutUcastPkts', 'ifOutErrors', 'ifPromiscuousMode')],
+      [8, 6, 10 ** 10, 1, 3, 2 ** 40 + 7, 5, 1, 2, 99, 98, 3, 1])
+check('if_counters: a counter not given is not available - all ones', [back[k] for k in (
+    'ifInMulticastPkts', 'ifInBroadcastPkts', 'ifInUnknownProtos', 'ifOutMulticastPkts', 'ifOutBroadcastPkts',
+    'ifOutDiscards')], [ALL32] * 6)
+empty = sflow.if_counters({})
+back = Xdr(empty)
+fields = {name: (back.u64() if size == 8 else back.u32()) for name, size in IF_COUNTERS}
+check('if_counters with nothing given: values unknown are 0, counters all ones',
+      ([fields[k] for k in ('ifIndex', 'ifType', 'ifSpeed', 'ifDirection', 'ifStatus', 'ifPromiscuousMode')],
+       fields['ifInOctets'], fields['ifOutOctets'], fields['ifInUcastPkts']), ([0] * 6, ALL64, ALL64, ALL32))
+check('the address union: IPv4 type 1, IPv6 type 2, none type 0',
+      (sflow.address('192.0.2.1').hex(), sflow.address('2001:db8::1').hex(), sflow.address(None).hex()),
+      ('00000001c0000201', '0000000220010db8000000000000000000000001', '00000000'))
+check('XDR opaque: padded to four', (sflow.opaque(b'abc').hex(), sflow.opaque(b'abcd').hex(), sflow.opaque(b'').hex()),
+      ('0000000361626300', '0000000461626364', '00000000'))
+one = sflow.counters_sample(7, 8, [(sflow.IF_COUNTERS, raw)])
+gram = decode(sflow.datagram('192.0.2.1', 42, 123456, [one]))
+check('a datagram read back: version 5, agent, sub-agent 0, its sequence, uptime',
+      (gram['version'], gram['agent'], gram['sub_agent'], gram['sequence'], gram['uptime']),
+      (5, '192.0.2.1', 0, 42, 123456))
+check('its counters_sample: format 2, sequence 7, a data source of type 0 (an interface) and index 8, one '
+      'if_counters record', (gram['samples'][0]['sequence'], gram['samples'][0]['source_type'],
+                             gram['samples'][0]['index'], [r['format'] for r in gram['samples'][0]['records']],
+                             gram['samples'][0]['records'][0]['counters']['ifInUcastPkts']), (7, 0, 8, [1], 5))
+gram6 = decode(sflow.datagram('2001:db8::1', 1, 0, [one]))
+check('an IPv6 agent address read back', gram6['agent'], '2001:db8::1')
+check('an agent address not known read back as none (type 0)', decode(sflow.datagram(None, 1, 0, []))['agent'], None)
+check('the sample record of a counters sample: 116 bytes, 28 more for the header of an IPv4 datagram',
+      (len(one), len(sflow.datagram('192.0.2.1', 1, 0, []))), (116, 28))
+many = [sflow.counters_sample(1, i, [(sflow.IF_COUNTERS, sflow.if_counters({'ifIndex': i}))]) for i in range(1, 31)]
+grams = sflow.datagrams('192.0.2.1', 4294967295, 9, many)
+check('30 samples: 3 datagrams of at most 1,400 bytes - 11, 11 and 8 samples',
+      ([len(decode(g)['samples']) for _, g in grams], max(len(g) for _, g in grams) <= 1400), ([11, 11, 8], True))
+check('their sequence numbers one after the other, going round past 2^32 - 1',
+      ([s for s, _ in grams], [decode(g)['sequence'] for _, g in grams]), ([4294967295, 0, 1], [4294967295, 0, 1]))
+check('every sample once, in order', [s['index'] for _, g in grams for s in decode(g)['samples']], list(range(1, 31)))
+check('no sample, no datagram', sflow.datagrams('192.0.2.1', 1, 0, []), [])
+
+# --- what is read -------------------------------------------------------------------------------------------
+
+links = counters.parse_netstat(NETSTAT)
+check('netstat: one entry an interface, its link row\'s - not its address rows',
+      sorted(links), ['lagg0', 'lo0', 'oxips0', 'oxmgmt0', 'oxp0', 'oxp1', 'oxp1_vlan10', 'oxp2', 'oxp3', 'pflog0'])
+check('netstat: the index from <Link#N>, the counters, a count past 32 bits kept whole',
+      (links['oxp0']['index'], links['oxp0']['in_packets'], links['oxp0']['in_bytes'], links['oxp0']['in_errors'],
+       links['oxp0']['in_drops'], links['oxp0']['out_packets'], links['oxp0']['out_bytes'], links['oxp0']['out_errors']),
+      (8, 4294967301, 207894964, 2, 7, 137328, 8128692, 0))
+check('netstat: the flags, hexadecimal, so up and promiscuous',
+      (links['oxp1']['flags'] & counters.IFF_PROMISC != 0, links['oxp2']['flags'] & counters.IFF_UP), (True, 0))
+check('netstat: an answer that is not its JSON raises; one with nothing in it is no interface',
+      (counters.parse_netstat('{"statistics": {}}'), counters.parse_netstat('[]')), ({}, {}))
+try:
+    counters.parse_netstat('netstat: not JSON')
+    raised = False
+except ValueError:
+    raised = True
+check('netstat: text that is not JSON raises ValueError, which a round says', raised, True)
+odd = counters.parse_netstat(json.dumps({'statistics': {'interface': [
+    {'name': 'em0', 'network': '<Link#1>', 'flags': 'zz', 'received-packets': '-', 'received-bytes': -1,
+     'sent-packets': True, 'sent-bytes': '12'}]}}))
+check('netstat: a value that is no count is none, flags it cannot read none set',
+      (odd['em0']['in_packets'], odd['em0']['in_bytes'], odd['em0']['out_packets'], odd['em0']['out_bytes'],
+       odd['em0']['flags']), (None, None, None, 12, 0))
+
+media = counters.parse_ifconfig(IFCONFIG)
+check('ifconfig: every interface it prints', sorted(media),
+      ['lagg0', 'lo0', 'oxips0', 'oxmgmt0', 'oxp0', 'oxp1', 'oxp1_vlan10', 'oxp2', 'oxp3', 'pflog0'])
+check('ifconfig: 10Gbase-T full duplex, active', (media['oxp0']['speed'], media['oxp0']['duplex'], media['oxp0']['status']),
+      (10 ** 10, 1, 'active'))
+check('ifconfig: 1000baseT half duplex', (media['oxp1']['speed'], media['oxp1']['duplex']), (10 ** 9, 2))
+check('ifconfig: no carrier, no medium in use', (media['oxp2']['status'], media['oxp2']['speed'], media['oxp2']['duplex']),
+      ('no carrier', 0, 0))
+check('ifconfig: a module the driver names unknown - no speed, full duplex', (media['oxp3']['speed'], media['oxp3']['duplex']),
+      (0, 1))
+check('ifconfig: the kinds - Ethernet, VLAN, lagg, loopback, other',
+      [media[n]['type'] for n in ('oxp0', 'oxp1_vlan10', 'lagg0', 'lo0', 'pflog0')], [6, 135, 161, 24, 1])
+check('ifconfig: the interface\'s own addresses, a CARP one left out',
+      (media['oxp1']['inet'], media['oxp0']['inet']), (['198.51.100.1'], ['192.0.2.1']))
+check('ifconfig: IPv6 without link-local or tentative ones', (media['oxp1']['inet6'], media['oxp0']['inet6']),
+      (['2001:db8:0:2::2'], ['2001:db8:0:1::1']))
+check('the first address of a family', (counters.first_address(media['oxp1'], 4), counters.first_address(media['oxp1'], 6),
+                                        counters.first_address(media['lagg0'], 4), counters.first_address(media['lo0'], 4),
+                                        counters.first_address(None, 4)),
+      ('198.51.100.1', '2001:db8:0:2::2', None, None, None))
+speeds = [counters.speed(m) for m in ('1000baseT <full-duplex>', '10Gbase-SR <full-duplex>', '2500Base-T <full-duplex>',
+                                       '25GBase-SR <full-duplex>', '100baseTX <half-duplex>', '10baseT/UTP',
+                                       '40GBase-SR4', 'autoselect', 'none', 'unknown <full-duplex>', '')]
+check('the speed of each medium ifconfig can name, 0 where it names none',
+      speeds, [10 ** 9, 10 ** 10, 25 * 10 ** 8, 25 * 10 ** 9, 10 ** 8, 10 ** 7, 4 * 10 ** 10, 0, 0, 0, 0])
+check('the medium in use, from both ways ifconfig writes it',
+      (counters.media_active('media: Ethernet autoselect (1000baseT <full-duplex>)'),
+       counters.media_active('media: Ethernet 100baseTX <half-duplex>'), counters.media_active('media: Ethernet autoselect')),
+      ('1000baseT <full-duplex>', '100baseTX <half-duplex>', 'autoselect'))
+check('oper status: ifconfig\'s word, else up and running',
+      (counters.oper(links['oxp0'], media['oxp0']), counters.oper(links['oxp2'], media['oxp2']),
+       counters.oper(links['lo0'], media['lo0']), counters.oper({'flags': 0x1}, None)), (True, False, True, False))
+
+# --- the settings -------------------------------------------------------------------------------------------
+
+taken = {
+    '192.0.2.10': '192.0.2.10:6343', ' 192.0.2.10:6344 ': '192.0.2.10:6344', '2001:db8::10': '[2001:db8::10]:6343',
+    '[2001:DB8::0010]:6344': '[2001:db8::10]:6344', '[2001:db8::10]': '[2001:db8::10]:6343', '127.0.0.1': '127.0.0.1:6343',
+}
+check('collectors taken as the page takes them, 6343 where no port is given',
+      {k: (settings.collector(k) or {}).get('text') for k in taken}, taken)
+refused = ['', '0.0.0.0', '::', '255.255.255.255', '224.0.0.1', 'ff02::1', '192.0.2.10:0', '192.0.2.10:65536',
+           '192.0.2.10:abc', '[192.0.2.10]:6343', 'collector.example', '[2001:db8::10]:x', '192.0.2.300']
+check('collectors refused: none, unspecified, broadcast, multicast, a port out of range, a name',
+      [settings.collector(t) for t in refused], [None] * len(refused))
+check('a bare IPv6 address is an address, whatever ends it: a port goes in brackets',
+      settings.collector('2001:db8::10:6344')['text'], '[2001:db8::10:6344]:6343')
+check('the interval: 5 to 120, 20 otherwise', [settings.interval(v) for v in ('5', '120', '4', '121', 'x', None, '30')],
+      [5, 120, 20, 20, 20, 20, 30])
+
+work = tempfile.mkdtemp()
+PROJECT = os.path.join(work, 'xgs')
+os.makedirs(PROJECT)
+NO_PROJECT = os.path.join(work, 'no-xgs')
+
+
+def config(path=None, **general):
+    """A copy of the fixture config.xml with sFlow's settings changed; its path."""
+    head, rest = CONFIG.split('<Sflow', 1)
+    block, tail = rest.split('</Sflow>', 1)
+    for key, value in general.items():
+        block, found = re.subn(r'<%s/>|<%s>.*?</%s>' % (key, key, key), '<%s>%s</%s>' % (key, value, key), block,
+                               flags=re.S)
+        if not found:
+            raise KeyError(key)
+    path = path or os.path.join(work, 'config.xml')
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write(head + '<Sflow' + block + '</Sflow>' + tail)
+    return path
+
+
+conf = settings.read(config(), PROJECT)
+check('the settings read: on, two collectors, every interface, 20 s, the agent automatic',
+      (conf['read'], conf['enabled'], [c['text'] for c in conf['collectors']], conf['interfaces'], conf['interval'],
+       conf['agent']), (True, True, ['192.0.2.10:6343', '[2001:db8::10]:6344'], [], 20, ''))
+check('the assigned interfaces, os-xgs-npu\'s management link and OPNsense\'s own dynamic ones left out',
+      [i['key'] for i in conf['assigned']], ['wan', 'lan', 'opt1', 'opt2', 'opt4', 'opt5', 'opt6'])
+check('enabled as OPNsense reads it: <enable> there and not 0, <enable/> too',
+      [(i['key'], i['enabled']) for i in conf['assigned'] if i['key'] in ('opt1', 'opt5')], [('opt1', False), ('opt5', True)])
+check('os-xgs-npu installed and its count_ports on', (conf['xgs'], conf['count_ports']), (True, True))
+send, left = settings.exported(conf)
+check('none chosen: every enabled assigned interface, in config.xml\'s order', ([i['key'] for i in send], left),
+      (['wan', 'lan', 'opt2', 'opt4', 'opt5', 'opt6'], []))
+conf2 = settings.read(config(interfaces='lan,opt1,opt3,opt9,wan'), PROJECT)
+send, left = settings.exported(conf2)
+check('those chosen, in config.xml\'s order; one disabled, one not assigned and os-xgs-npu\'s own link not sent',
+      ([i['key'] for i in send], [i['key'] for i in left]), (['wan', 'lan'], ['opt1', 'opt3', 'opt9']))
+conf3 = settings.read(config(collectors='192.0.2.10,192.0.2.10:6343,0.0.0.0,198.51.100.20:7000,203.0.113.30'), PROJECT)
+check('collectors: the same one once, two at most, one refused said',
+      ([c['text'] for c in conf3['collectors']], conf3['refused']),
+      (['192.0.2.10:6343', '198.51.100.20:7000'], ['0.0.0.0']))
+check('without os-xgs-npu: not installed, whatever its settings left in config.xml say',
+      settings.read(config(), NO_PROJECT)['xgs'], False)
+gone = settings.read(os.path.join(work, 'none.xml'), PROJECT)
+check('config.xml not there: read False, off, nothing to send', (gone['read'], gone['enabled'], gone['collectors']),
+      (False, False, []))
+with open(os.path.join(work, 'broken.xml'), 'w') as handle:
+    handle.write('<opnsense><interfaces>')
+check('config.xml that does not parse: read False', settings.read(os.path.join(work, 'broken.xml'), PROJECT)['read'], False)
+no_xgs = config(path=os.path.join(work, 'plain.xml'))
+with open(no_xgs, encoding='utf-8') as handle:
+    plain_text = handle.read()
+start = plain_text.index('<XGS')
+plain_text = plain_text[:start] + plain_text[plain_text.index('</XGS>') + len('</XGS>'):]
+with open(no_xgs, 'w', encoding='utf-8') as handle:
+    handle.write(plain_text)
+check('no XGS: Settings in config.xml: count_ports none', settings.read(no_xgs, NO_PROJECT)['count_ports'], None)
+
+# --- the rounds -------------------------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self, at=1763600000.0):
+        self.at = at
+
+    def __call__(self):
+        return self.at
+
+
+said = []
+agent.log = lambda message, error=False: said.append((message, error))
+
+
+class Collector:
+    """A collector of this test: a UDP socket on the loopback, IPv4 or IPv6."""
+
+    def __init__(self, family=4):
+        self.sock = socket.socket(socket.AF_INET if family == 4 else socket.AF_INET6, socket.SOCK_DGRAM)
+        self.sock.bind(('127.0.0.1' if family == 4 else '::1', 0))
+        self.sock.settimeout(2)
+        self.port = self.sock.getsockname()[1]
+        self.text = ('127.0.0.1:%d' if family == 4 else '[::1]:%d') % self.port
+
+    def take(self, wait=0.5):
+        out = []
+        self.sock.settimeout(wait)
+        while True:
+            try:
+                out.append(self.sock.recvfrom(65535)[0])
+            except (socket.timeout, BlockingIOError):
+                return out
+
+
+def reading(netstat=NETSTAT, ifconfig=IFCONFIG):
+    return lambda: (counters.parse_netstat(netstat), counters.parse_ifconfig(ifconfig))
+
+
+one = Collector(4)
+try:
+    six = Collector(6)
+except OSError:
+    six = None
+path = config(collectors=one.text + (',' + six.text if six else ''))
+clock = Clock()
+box = agent.Agent(config=path, project=PROJECT, read=reading(), clock=clock, uptime=lambda: 654321,
+                  status=os.path.join(work, 'db', 'status.json'))
+first = box.round()
+got = [decode(g) for g in one.take()]
+check('a round: one datagram to the IPv4 collector, of five samples', ([len(g['samples']) for g in got], first['datagrams']),
+      ([5], 1))
+if six:
+    got6 = [decode(g) for g in six.take()]
+    check('the same datagram to the IPv6 collector', [g['sequence'] for g in got6], [g['sequence'] for g in got])
+else:
+    print('     (no IPv6 loopback on this machine: the second collector left out)')
+g = got[0]
+check('its header: version 5, the agent\'s address towards the first collector, sequence 1, the uptime',
+      (g['version'], g['agent'], g['sub_agent'], g['sequence'], g['uptime']), (5, '127.0.0.1', 0, 1, 654321))
+c = ifc(g)
+check('each interface by its index: WAN 8, LAN 9, the VLAN 20, the cage 11, the lagg 21', sorted(c), [8, 9, 11, 20, 21])
+check('WAN: Ethernet, 10 Gbit/s, full duplex, up and running', [c[8][k] for k in ('ifType', 'ifSpeed', 'ifDirection', 'ifStatus')],
+      [6, 10 ** 10, 1, 3])
+check('WAN: netstat\'s counters, the packets in gone round 32 bits, every packet unicast',
+      [c[8][k] for k in ('ifInOctets', 'ifInUcastPkts', 'ifInDiscards', 'ifInErrors', 'ifOutOctets', 'ifOutUcastPkts',
+                         'ifOutErrors')], [207894964, 5, 7, 2, 8128692, 137328, 0])
+check('WAN: multicast, broadcast, unknown protocols and drops out not available (all ones)',
+      [c[8][k] for k in ('ifInMulticastPkts', 'ifInBroadcastPkts', 'ifInUnknownProtos', 'ifOutMulticastPkts',
+                         'ifOutBroadcastPkts', 'ifOutDiscards')], [ALL32] * 6)
+check('LAN: half duplex, promiscuous; the VLAN l2vlan; the lagg ieee8023adLag with no speed; the cage no speed',
+      (c[9]['ifDirection'], c[9]['ifPromiscuousMode'], c[8]['ifPromiscuousMode'], c[20]['ifType'], c[21]['ifType'],
+       c[21]['ifSpeed'], c[11]['ifSpeed']), (2, 1, 0, 135, 161, 0, 0))
+check('every sample\'s sequence 1 at the first round', sorted(s['sequence'] for s in g['samples']), [1] * 5)
+check('the round\'s status: sent, the interface whose device is gone said, the agent automatic',
+      ([i['key'] for i in first['interfaces']], first['missing'], first['agent'], first['how']),
+      (['wan', 'lan', 'opt2', 'opt4', 'opt5'], [{'key': 'opt6', 'descr': 'GONE', 'device': 'oxp5'}], '127.0.0.1', 'automatic'))
+check('the collector\'s counts', [(s['text'], s['sent'], s['failed'], s['error']) for s in first['collectors']][:1],
+      [(one.text, 1, 0, None)])
+check('the system log: what is sent, every 20 s, and the interface not found',
+      [m for m, _ in said], ['every 20 s, the counters of 6 interface(s) to %s' % ', '.join(
+          [one.text] + ([six.text] if six else [])), 'not found to send: opt6 (oxp5)'])
+del said[:]
+clock.at += 20
+second = box.round()
+g2 = decode(one.take()[0])
+check('the next round: datagram 2, each sample 2, nothing said again', (g2['sequence'], sorted(s['sequence'] for s in g2['samples']),
+                                                                      said), (2, [2] * 5, []))
+if six:
+    six.take()
+
+# LAN's counters started again (the interface made again): its sequence too, the others go on
+lower = json.loads(NETSTAT)
+for row in lower['statistics']['interface']:
+    if row['name'] == 'oxp1' and row['network'].startswith('<Link'):
+        row['received-bytes'] = 10
+box.read = reading(json.dumps(lower))
+box.round()
+g3 = decode(one.take()[0])
+check('an interface\'s counters gone back: its sample sequence starts again at 1, the others 3',
+      {s['index']: s['sequence'] for s in g3['samples']}, {8: 3, 9: 1, 11: 3, 20: 3, 21: 3})
+check('and the system log says so', said, [('oxp1: its counters started again, and so does its sample sequence', False)])
+del said[:]
+# index 9 now another interface's: LAN's sample at its new index starts at 1, and so does the cage's at 9
+moved = json.loads(json.dumps(lower))
+for row in moved['statistics']['interface']:
+    if row['network'] == '<Link#9>':
+        row['network'] = '<Link#30>'
+    elif row['network'] == '<Link#11>':
+        row['network'] = '<Link#9>'
+box.read = reading(json.dumps(moved))
+box.round()
+g4 = decode(one.take()[0])
+check('an index now naming another interface: both start again at 1',
+      {s['index']: s['sequence'] for s in g4['samples']}, {8: 4, 30: 1, 9: 1, 20: 4, 21: 4})
+if six:
+    six.take()
+del said[:]
+
+# a collector that refuses: said once, counted; the next one still sent to; back, said again
+
+
+class Refusing:
+    def __init__(self, inner, refuse):
+        self.inner = inner
+        self.refuse = refuse
+
+    def sendto(self, data, where):
+        if where[0] == self.refuse:
+            raise OSError(errno.EHOSTUNREACH, os.strerror(errno.EHOSTUNREACH))
+        return self.inner.sendto(data, where)
+
+    def close(self):
+        self.inner.close()
+
+
+box.read = reading()
+plain = box.socket_for(4)
+box.sockets[4] = Refusing(plain, '127.0.0.1')
+box.round()
+box.round()
+check('a collector that refuses: its failures counted, its error kept, said once in two rounds',
+      (box.collectors[one.text]['failed'], box.collectors[one.text]['error'][:12],
+       [m for m, e in said if e]), (2, 'EHOSTUNREACH', ['%s: not sent: EHOSTUNREACH: %s' % (one.text, os.strerror(errno.EHOSTUNREACH))]))
+check('nothing reached it', one.take(0.2), [])
+if six:
+    check('the other collector went on getting each round', len(six.take()), 2)
+del said[:]
+box.sockets[4] = plain
+box.round()
+check('it takes them again: its error gone, and said', (box.collectors[one.text]['error'], said, len(one.take())),
+      (None, [('%s: sent again' % one.text, False)], 1))
+if six:
+    six.take()
+del said[:]
+clock.at += agent.AGAIN + 1
+box.sockets[4] = Refusing(plain, '127.0.0.1')
+box.round()
+clock.at += 60
+box.round()
+clock.at += agent.AGAIN
+box.round()
+check('a failure that lasts: said again after an hour, not before', len([m for m, e in said if e]), 2)
+box.sockets[4] = plain
+box.round()
+one.take()
+if six:
+    six.take()
+del said[:]
+
+# netstat failing: nothing sent, said once; ifconfig failing: the counters still go, its last view kept
+
+
+def failing():
+    raise counters.ReadError('/usr/bin/netstat ended 1')
+
+
+box.read = failing
+r = box.round()
+box.round()
+check('netstat failing: nothing sent, the round\'s error kept, said once', (one.take(0.2), r['error']['message'],
+                                                                           len(said)), ([], '/usr/bin/netstat ended 1', 1))
+box.read = reading()
+box.round()
+check('netstat back: sent, and said', (len(one.take()), said[-1]), (1, ('the counters are read again', False)))
+box.read = lambda: (counters.parse_netstat(NETSTAT), {})
+box.round()
+g5 = decode(one.take()[0])
+check('ifconfig failing: the counters go with what ifconfig said last', ifc(g5)[8]['ifSpeed'], 10 ** 10)
+fresh = agent.Agent(config=path, project=PROJECT, read=lambda: (counters.parse_netstat(NETSTAT), {}), clock=clock,
+                    uptime=lambda: 1, status=os.path.join(work, 'fresh.json'))
+fresh.round()
+g6 = decode(one.take()[0])
+check('ifconfig failing before it ever answered: speed and duplex unknown, the kind other, status from the flags',
+      [ifc(g6)[8][k] for k in ('ifSpeed', 'ifDirection', 'ifType', 'ifStatus')], [0, 0, 1, 3])
+box.read = lambda: ({}, {})
+broken = box.round()
+check('nothing of netstat\'s: no datagram, every interface said not found',
+      (one.take(0.2), broken['datagrams'], len(broken['missing'])), ([], 0, 6))
+if six:
+    six.take()
+box.read = reading()
+del said[:]
+
+# off, no collector, config.xml unreadable
+box.config = config(enabled='0', collectors=one.text)
+off = box.round()
+check('off: nothing sent', (one.take(0.2), off['enabled'], off['datagrams']), ([], False, 0))
+box.config = config(collectors='')
+nowhere = box.round()
+check('on with no collector: nothing sent, said', (one.take(0.2), nowhere['datagrams'], said[-1][0]),
+      ([], 0, 'on, with no collector to send to: nothing is sent'))
+box.config = os.path.join(work, 'none.xml')
+unread = box.round()
+check('config.xml unreadable: nothing sent, the error kept', (one.take(0.2), unread['error']['message']),
+      ([], 'config.xml could not be read'))
+
+# the agent's address
+box.config = config(collectors=one.text, agent='lan')
+check('the agent\'s address from LAN: its own IPv4 one, not its CARP one',
+      (box.round()['agent'], decode(one.take()[0])['agent']), ('198.51.100.1', '198.51.100.1'))
+box.config = config(collectors=one.text, agent='opt5')
+r = box.round()
+check('from an interface with no address: automatic, and said', (r['agent'], r['how']),
+      ('127.0.0.1', 'automatic, the interface having no address'))
+one.take()
+check('no collector: no address', box.agent_address(settings.read(config(collectors=''), PROJECT), {}), (None, 'automatic'))
+
+# the status file
+box.config = config(collectors=one.text)
+kept = os.path.join(work, 'db', 'status.json')
+box.keep(box.round())
+one.take()
+mode = stat.S_IMODE(os.stat(kept).st_mode) if os.name == 'posix' else 0o640
+check('the status file: written whole, 0640, in a directory the agent makes',
+      (json.load(open(kept))['datagrams'], mode, os.listdir(os.path.dirname(kept))), (1, 0o640, ['status.json']))
+
+# the show command: one round, nothing sent
+quiet = agent.Agent(config=config(collectors=one.text), project=PROJECT, read=reading(), clock=clock, uptime=lambda: 5,
+                    status=os.path.join(work, 'show.json'))
+shown = quiet.round(send=False)
+check('show: the datagram it would send, sent nowhere and kept nowhere',
+      (one.take(0.2), len(shown['preview']), decode(bytes.fromhex(shown['preview'][0]['hex']))['sequence'],
+       os.path.exists(os.path.join(work, 'show.json'))), ([], 1, 1, False))
+
+# --- the loop -----------------------------------------------------------------------------------------------
+
+
+class Loop:
+    """A clock that moves only when the loop sleeps."""
+
+    def __init__(self, rounds, fail_at=()):
+        self.now = 0.0
+        self.sleeps = []
+        self.rounds = []
+        self.left = rounds
+        self.fail_at = fail_at
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class Counting:
+    def __init__(self, loop):
+        self.loop = loop
+        self.started = 0
+        self.clock = lambda: loop.now
+        self.kept = []
+
+    def round(self):
+        self.loop.rounds.append(self.loop.now)
+        self.loop.left -= 1
+        if len(self.loop.rounds) in self.loop.fail_at:
+            raise RuntimeError('a round broken on purpose')
+        return {'round': len(self.loop.rounds)}
+
+    def interval(self):
+        return 20
+
+    def keep(self, status):
+        self.kept.append(status)
+
+    def say(self, key, message, error=True):
+        said.append((message, error))
+
+
+loop = Loop(4, fail_at=(2,))
+counting = Counting(loop)
+del said[:]
+agent.serve(counting, lambda: loop.left <= 0, sleep=loop.sleep, monotonic=loop.monotonic)
+check('the loop: a round at once, then one each 20 s; a round that fails ends nothing',
+      (loop.rounds, len(counting.kept), counting.kept[1]['error']['message'], said),
+      ([0.0, 20.0, 40.0, 60.0], 4, 'a round failed: RuntimeError', [('a round failed: RuntimeError', True)]))
+check('each wait a second at most', max(loop.sleeps) <= 1.0, True)
+loop = Loop(100)
+stop_at = [2.5]
+agent.serve(Counting(loop), lambda: loop.now >= stop_at[0], sleep=loop.sleep, monotonic=loop.monotonic)
+check('a stop asked mid-wait is taken within a second', (loop.rounds, loop.now <= stop_at[0] + 1.0), ([0.0], True))
+check('uptime: milliseconds, 32 bits', 0 <= agent.uptime_ms() <= ALL32, True)
+check('an error said by its name and the system\'s words', (agent.error_text(OSError(errno.ECONNREFUSED, 'x')),
+                                                           agent.error_text(RuntimeError())),
+      ('ECONNREFUSED: %s' % os.strerror(errno.ECONNREFUSED), 'RuntimeError'))
+
+# --- the page's status --------------------------------------------------------------------------------------
+
+box.config = config(collectors=one.text)
+box.keep(box.round())
+one.take()
+
+
+def page(alive=True, now=None, **general):
+    return status.report(config(**general) if general else box.config, path=kept, project=PROJECT, alive=lambda: alive,
+                         now=clock.at if now is None else now)
+
+
+p = page()
+check('the page: sending, the collector\'s counts, the interfaces with their index, os-xgs-npu and count_ports',
+      (p['state'], p['collectors'][0]['text'], p['collectors'][0]['sent'] > 0, [(i['key'], i['index']) for i in p['interfaces']],
+       p['missing'], p['xgs'], p['count_ports'], p['agent']),
+      ('sending', one.text, True, [('wan', 8), ('lan', 9), ('opt2', 20), ('opt4', 11), ('opt5', 21)],
+       [{'key': 'opt6', 'descr': 'GONE', 'device': 'oxp5'}], True, True, '127.0.0.1'))
+check('the page: the agent not running - stopped, and what it last did not shown as now',
+      (page(alive=False)['state'], page(alive=False)['collectors'][0]['sent'], page(alive=False)['at'],
+       [i['index'] for i in page(alive=False)['interfaces']]), ('stopped', 0, None, [None] * 6))
+check('the page: running but no round for three intervals - late', page(now=clock.at + 71)['state'], 'late')
+check('the page: off, and on with no collector', (page(enabled='0')['state'], page(collectors='')['state']), ('off', 'nowhere'))
+check('the page: a refused collector said', page(collectors='0.0.0.0,%s' % one.text)['refused'], ['0.0.0.0'])
+check('the page: the status file unreadable or not there is no failure',
+      status.report(box.config, path=os.path.join(work, 'nothing.json'), project=PROJECT, alive=lambda: True,
+                    now=clock.at)['state'], 'sending')
+check('the page: running, and the pidfile\'s process not the agent - not running',
+      status.running(pidfile=os.path.join(work, 'nothing.pid')), False)
+with open(os.path.join(work, 'self.pid'), 'w') as handle:
+    handle.write('%d\n' % os.getpid())
+check('the page: a pid alive that is not the agent\'s - not running', status.running(pidfile=os.path.join(work, 'self.pid')),
+      False)
+
+# --- the command lines --------------------------------------------------------------------------------------
+
+for module, argv in ((agent, ['agent.py', 'show']), (status, ['status.py']), (settings, ['settings.py', 'enabled'])):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = module.main(argv)
+    try:
+        answer = json.loads(out.getvalue())
+    except ValueError:
+        answer = None
+    check('%s: one JSON answer and 0, with no config.xml to read' % ' '.join(argv), (code, isinstance(answer, dict)), (0, True))
+err = io.StringIO()
+sys.stderr, keep_err = err, sys.stderr
+try:
+    codes = (agent.main(['agent.py']), settings.main(['settings.py']))
+finally:
+    sys.stderr = keep_err
+check('a command it does not know: its usage and 2', codes, (2, 2))
+
+one.sock.close()
+if six:
+    six.sock.close()
+for sock in box.sockets.values():
+    sock.close()
+shutil.rmtree(work, ignore_errors=True)
+print('%d of %d checks failed' % (failures, checks) if failures else '%d checks passed' % checks)
+sys.exit(1 if failures else 0)
