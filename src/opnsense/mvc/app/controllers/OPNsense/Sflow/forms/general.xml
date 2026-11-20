@@ -1,0 +1,38 @@
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+-->
+<form>
+    <field>
+        <id>sflow.general.enabled</id>
+        <label>Enable</label>
+        <type>checkbox</type>
+        <help>Send the counters of the interfaces chosen below to the collectors as sFlow version 5 counter samples, once each interval. Off by default. Counters only: no packet is sampled, and no port is put in promiscuous mode.</help>
+    </field>
+    <field>
+        <id>sflow.general.collectors</id>
+        <label>Collectors</label>
+        <type>select_multiple</type>
+        <style>tokenize</style>
+        <allownew>true</allownew>
+        <help>Where the samples go, over UDP: up to two collectors, each given the same datagrams. An IPv4 or IPv6 address, with its port after a colon where it is not sFlow's own, 6343 - an IPv6 address with a port in brackets: 192.0.2.10, 192.0.2.10:6343, 2001:db8::10 or [2001:db8::10]:6343.</help>
+    </field>
+    <field>
+        <id>sflow.general.interfaces</id>
+        <label>Interfaces</label>
+        <type>select_multiple</type>
+        <help>The interfaces whose counters are sent, each under its index, which the collector shows it by and this page lists. None chosen: every assigned interface, VLANs among them. os-xgs-npu's own links - the management link to the coprocessor and its inspector's port - are never sent.</help>
+    </field>
+    <field>
+        <id>sflow.general.interval</id>
+        <label>Interval (seconds)</label>
+        <type>text</type>
+        <help>Seconds between two samples of each interface's counters: 20 by default, 5 to 120. The counters are read when each sample is made. At most 120, because the packet counts sFlow carries are 32 bits, and at 10 Gbit/s of the smallest frames such a count goes round in under five minutes: a collector that gets fewer samples would miss a turn.</help>
+    </field>
+    <field>
+        <id>sflow.general.agent</id>
+        <label>Agent address</label>
+        <type>dropdown</type>
+        <help>The address each datagram names as its agent's - a collector keeps this firewall's interfaces apart from another's by it. Automatic: the address this firewall sends from to the first collector. An interface: its first IPv4 address, else its first IPv6 one, never a CARP virtual address, so each firewall of a pair is its own agent. Where the datagrams go is not changed by it: they leave the way the firewall routes them.</help>
+    </field>
+</form>
