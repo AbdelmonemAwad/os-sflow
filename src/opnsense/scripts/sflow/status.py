@@ -82,7 +82,7 @@ def report(config=None, path=agent.STATUS, project=settings.PROJECT, alive=runni
         missing = [i for i in (last.get('missing') or []) if isinstance(i, dict)]
     else:
         interfaces = [{'key': i['key'], 'descr': i['descr'], 'device': i['device'], 'index': None} for i in send]
-        missing = [{'key': i['key'], 'descr': i['descr'], 'device': i['device']} for i in left]
+        missing = [{'key': i['key'], 'descr': i['descr'], 'device': i['device'], 'reason': i['reason']} for i in left]
     if not conf['enabled']:
         state = 'off'
     elif not conf['collectors']:

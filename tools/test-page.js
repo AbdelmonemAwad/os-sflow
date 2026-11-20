@@ -341,7 +341,7 @@ check('sending: the lines - os-xgs-npu\'s, the interfaces under their index, not
     [true, null, 'Sent, each under the index a collector shows it by: WAN oxp0 8, LAN oxp1 9.', null, null, null]);
 
 status(Object.assign({}, base, {
-    chosen: true, missing: [{key: 'opt6', descr: 'GONE', device: 'oxp5'}],
+    chosen: true, missing: [{key: 'opt6', descr: 'GONE', device: 'oxp5', reason: 'gone'}],
     counts: {collectors: 2, interfaces: 2, missing: 1, sent: 2468, failed: 3},
     collectors: [Object.assign({}, base.collectors[0], {failed: 3, error: 'EHOSTUNREACH: No route to host', error_at: 1795000000}),
         base.collectors[1]]
@@ -349,10 +349,10 @@ status(Object.assign({}, base, {
 const c2 = cards();
 check('a collector failing: the collectors amber, the failures counted', [c2[1].cls, c2[1].sub],
     ['warn', (2468).toLocaleString() + ' datagrams sent · 3 not sent']);
-check('an interface not found: the interfaces amber, as chosen, one not found', [c2[2].cls, c2[2].sub],
-    ['warn', 'as chosen · 1 not found']);
+check('an interface not sent: the interfaces amber, as chosen, one left out', [c2[2].cls, c2[2].sub],
+    ['warn', 'as chosen · 1 left out']);
 check('and the lines say which, and why', [shown('sf-missing'), shown('sf-errors')],
-    ['Not found on this firewall, so not sent: GONE oxp5.',
+    ['Not sent: GONE oxp5 (not on this firewall).',
         'Not sent to: 192.0.2.10:6343 (EHOSTUNREACH: No route to host, ' + at + ').']);
 
 status(Object.assign({}, base, {error: {at: 1795000000, message: '/usr/bin/netstat ended 1'}}));
@@ -386,6 +386,15 @@ check('a bridge member with a VLAN on it: said in amber, under its bridge; the b
         true, 'Sent, each under the index a collector shows it by: WAN oxp0 8, LANBRIDGE bridge0 30, VLANBRIDGE bridge1 31.']);
 status(base);
 check('no member left out: no such line', shown('sf-bridges'), null);
+
+/* why each is not sent */
+status(Object.assign({}, base, {chosen: true, missing: [{key: 'opt1', descr: 'SPARE', device: 'oxp2', reason: 'disabled'},
+    {key: 'opt9', descr: 'OPT9', device: '', reason: 'unassigned'}, {key: 'opt3', descr: 'OPT3', device: '', reason: 'internal'},
+    {key: 'opt6', descr: 'GONE', device: 'oxp5', reason: 'gone'}],
+    counts: {collectors: 2, interfaces: 2, missing: 4, sent: 2468, failed: 0}}));
+check('the interfaces not sent, each with its reason: disabled, not assigned, os-xgs-npu\'s own link, not on this firewall',
+    shown('sf-missing'), 'Not sent: SPARE oxp2 (disabled), OPT9 (not assigned), OPT3 (os-xgs-npu\'s own link, never sent), ' +
+    'GONE oxp5 (not on this firewall).');
 
 /* os-xgs-npu: its count of the ports on, off, or not installed */
 status(Object.assign({}, base, {count_ports: false}));

@@ -72,6 +72,14 @@
             'sending': ['ok', "{{ lang._('sending') }}", '']
         };
 
+        /* why an interface is not sent: status.py's reason */
+        const reasons = {
+            'disabled': "{{ lang._('disabled') }}",
+            'unassigned': "{{ lang._('not assigned') }}",
+            'internal': "{{ lang._('os-xgs-npu\'s own link, never sent') }}",
+            'gone': "{{ lang._('not on this firewall') }}"
+        };
+
         function count(n) {
             return n === null || n === undefined || n === '' ? '-' : Number(n).toLocaleString();
         }
@@ -131,7 +139,7 @@
 
             $cards.append(card(c.missing ? 'warn' : '', 'fa-ethernet', "{{ lang._('Interfaces') }}", count(c.interfaces),
                 plain(data.chosen ? "{{ lang._('as chosen') }}" : "{{ lang._('every assigned one') }}") +
-                    (c.missing ? ' · ' + plain("{{ lang._('%s not found') }}").replace('%s', count(c.missing)) : '')));
+                    (c.missing ? ' · ' + plain("{{ lang._('%s left out') }}").replace('%s', count(c.missing)) : '')));
 
             const error = data.error || null;
             $cards.append(card(error ? 'bad' : '', 'fa-clock', "{{ lang._('Last round') }}", when(data.at),
@@ -152,8 +160,9 @@
                     return i.hardware && i.hardware.left && i.hardware.left.length ?
                         $.map(i.hardware.left, plain).join(', ') + ' (' + plain(i.descr) + ' ' + plain(i.device) + ')' : null;
                 }) : []);
-            line('#sf-missing', "{{ lang._('Not found on this firewall, so not sent:') }}",
-                data.enabled ? $.map(data.missing || [], named) : []);
+            line('#sf-missing', "{{ lang._('Not sent:') }}", data.enabled ? $.map(data.missing || [], function (i) {
+                return named(i) + (reasons[i.reason] ? ' (' + plain(reasons[i.reason]) + ')' : '');
+            }) : []);
             line('#sf-refused', "{{ lang._('Left out of Collectors, as the agent cannot send to them:') }}",
                 $.map(data.refused || [], plain));
             line('#sf-errors', "{{ lang._('Not sent to:') }}", $.map(errors, function (x) {

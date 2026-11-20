@@ -81,10 +81,11 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   nothing: no rule, no interface, no setting of os-xgs-npu's, and no port is ever put in promiscuous
   mode. No package is needed beside it;
 - **the page** - four cards: the agent (off, sending, not running, late), the collectors with the
-  datagrams sent and not sent, the interfaces with those not found, the last round with its error; a
+  datagrams sent and not sent, the interfaces with those left out, the last round with its error; a
   fifth where os-xgs-npu is installed with its "Count hardware traffic on the interfaces" off; under
-  them the interfaces sent with their index, and what was not found, left out or not sent, and why; and
-  Settings.
+  them the interfaces sent with their index, each interface not sent with its reason - disabled, not
+  assigned, os-xgs-npu's own link, not on this firewall - and the collectors left out or not sent to,
+  and why; and Settings.
 
 ## How the traffic in hardware is counted
 

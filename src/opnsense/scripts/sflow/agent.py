@@ -66,6 +66,9 @@ STATE_DIR = '/var/db/os-sflow'
 STATUS = STATE_DIR + '/status.json'
 LOCK = STATE_DIR + '/agent.lock'
 AGAIN = 3600            # seconds: a failure that lasts is said in the system log again after this
+# why an interface is not sent, as the system log says it (the page says it in its own words)
+WHY = {settings.DISABLED: 'disabled', settings.UNASSIGNED: 'not an assigned interface',
+       settings.INTERNAL_LINK: 'os-xgs-npu\'s own link, never sent', settings.GONE: 'not on this firewall'}
 
 
 def log(message, error=False):
@@ -461,7 +464,7 @@ class Agent:
         for entry in send_to:
             link = links.get(entry['device'])
             if link is None:
-                left.append(dict(entry))
+                left.append(dict(entry, reason=settings.GONE))
                 continue
             share = shares.get(entry['device'])
             if share is not None:
@@ -474,11 +477,13 @@ class Agent:
             status['interfaces'].append(shown)
         for index in [i for i in self.sources if i not in seen]:
             del self.sources[index]
-        status['missing'] = [{'key': i['key'], 'descr': i['descr'], 'device': i['device']} for i in left]
-        missing = tuple(sorted(i['key'] for i in left))
+        status['missing'] = [{'key': i['key'], 'descr': i['descr'], 'device': i['device'], 'reason': i['reason']}
+                             for i in left]
+        missing = tuple(sorted((i['key'], i['reason']) for i in left))
         if missing != self.missing:
             if missing:
-                self.note('not found to send: %s' % ', '.join('%s (%s)' % (i['key'], i['device'] or '-') for i in left))
+                self.note('not sent: %s' % ', '.join('%s (%s) %s' % (i['key'], i['device'] or '-', WHY[i['reason']])
+                                                     for i in left))
             self.missing = missing
         status['agent'], status['how'] = self.agent_address(conf, self.views)
         grams = sflow.datagrams(status['agent'], (self.sequence + 1) & sflow.UNKNOWN32, self.uptime(), samples)

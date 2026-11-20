@@ -129,6 +129,13 @@ def interval(text):
     return value if INTERVAL_MIN <= value <= INTERVAL_MAX else INTERVAL
 
 
+def internal(root):
+    """The keys of os-xgs-npu's own links among the assigned interfaces - never sent."""
+    interfaces = root.find('interfaces') if root is not None else None
+    return [node.tag for node in (list(interfaces) if interfaces is not None else [])
+            if not _text(node, 'internal_dynamic') and INTERNAL.match(_text(node, 'if'))]
+
+
 def assigned(root):
     """The interfaces OPNsense has assigned, in config.xml's order, as InterfaceField offers them: not
     the dynamic ones OPNsense makes itself (internal_dynamic), and not os-xgs-npu's own links. Each
@@ -154,7 +161,7 @@ def assigned(root):
 def read(path=None, project=PROJECT):
     out = {
         'read': False, 'enabled': False, 'collectors': [], 'refused': [], 'interfaces': [], 'interval': INTERVAL,
-        'agent': '', 'assigned': [], 'xgs': os.path.isdir(project), 'count_ports': None,
+        'agent': '', 'assigned': [], 'internal': [], 'xgs': os.path.isdir(project), 'count_ports': None,
     }
     try:
         root = read_root(path or CONFIG)
@@ -178,6 +185,7 @@ def read(path=None, project=PROJECT):
         out['interval'] = interval(_text(general, 'interval', str(INTERVAL)))
         out['agent'] = _text(general, 'agent')
     out['assigned'] = assigned(root)
+    out['internal'] = internal(root)
     xgs = root.find('OPNsense/XGS/general')
     if xgs is not None:
         # the model's default is on, and a field not in config.xml has its default
@@ -185,13 +193,20 @@ def read(path=None, project=PROJECT):
     return out
 
 
+# why an interface is not sent: the page says each in its words
+DISABLED, UNASSIGNED, INTERNAL_LINK, GONE = 'disabled', 'unassigned', 'internal', 'gone'
+
+
 def exported(conf):
-    """(the interfaces to send, those chosen that are not there to send): every enabled assigned
-    interface when none is chosen (settled point 6), else the chosen ones, in config.xml's order. A
-    chosen one that is no longer assigned, or is disabled, is in the second list."""
+    """(the interfaces to send, those not sent): every enabled assigned interface when none is chosen
+    (settled point 6), else the chosen ones, in config.xml's order. Each not sent says why ('reason'):
+    disabled; not an assigned interface (a key given through the API, or one no longer assigned);
+    os-xgs-npu's own link, never sent; or gone - assigned and enabled, but with no device (the agent
+    says the same of one whose device is not on this firewall)."""
     by_key = {i['key']: i for i in conf['assigned']}
+    gone = [dict(i, reason=GONE) for i in conf['assigned'] if i['enabled'] and not i['device']]
     if not conf['interfaces']:
-        return [i for i in conf['assigned'] if i['enabled'] and i['device']], []
+        return [i for i in conf['assigned'] if i['enabled'] and i['device']], gone
     chosen = set(conf['interfaces'])
     send = [i for i in conf['assigned'] if i['key'] in chosen and i['enabled'] and i['device']]
     sent = {i['key'] for i in send}
@@ -200,7 +215,11 @@ def exported(conf):
         if key in sent:
             continue
         entry = by_key.get(key)
-        left.append(dict(entry) if entry else {'key': key, 'device': '', 'descr': key.upper(), 'enabled': False})
+        if entry is not None:
+            left.append(dict(entry, reason=DISABLED if not entry['enabled'] else GONE))
+        else:
+            left.append({'key': key, 'device': '', 'descr': key.upper(), 'enabled': False,
+                         'reason': INTERNAL_LINK if key in conf.get('internal', []) else UNASSIGNED})
     return send, left
 
 

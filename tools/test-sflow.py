@@ -371,6 +371,16 @@ conf2 = settings.read(config(interfaces='lan,opt1,opt3,opt9,wan'), PROJECT)
 send, left = settings.exported(conf2)
 check('those chosen, in config.xml\'s order; one disabled, one not assigned and os-xgs-npu\'s own link not sent',
       ([i['key'] for i in send], [i['key'] for i in left]), (['wan', 'lan'], ['opt1', 'opt3', 'opt9']))
+check('each said with its reason: disabled, os-xgs-npu\'s own link, not an assigned interface',
+      [(i['key'], i['device'], i['reason']) for i in left], [('opt1', 'oxp2', 'disabled'), ('opt3', '', 'internal'),
+                                                            ('opt9', '', 'unassigned')])
+check('os-xgs-npu\'s own links among the assigned, by device', conf2['internal'], ['opt3'])
+nodevice = settings.read(config(path=os.path.join(work, 'nodevice.xml')), PROJECT)
+nodevice['assigned'].append({'key': 'opt7', 'device': '', 'descr': 'EMPTY', 'enabled': True})
+check('an enabled interface with no device: not sent, gone - chosen or not',
+      ([(i['key'], i['reason']) for i in settings.exported(nodevice)[1]],
+       [(i['key'], i['reason']) for i in settings.exported(dict(nodevice, interfaces=['opt7', 'wan']))[1]]),
+      ([('opt7', 'gone')], [('opt7', 'gone')]))
 conf3 = settings.read(config(collectors='192.0.2.10,192.0.2.10:6343,0.0.0.0,198.51.100.20:7000,203.0.113.30'), PROJECT)
 check('collectors: the same one once, two at most, one refused said',
       ([c['text'] for c in conf3['collectors']], conf3['refused']),
@@ -479,12 +489,13 @@ check('each sample names its interface beside its counters - the index can chang
       'follow it', names(g), {8: ['oxp0'], 9: ['oxp1'], 11: ['oxp3'], 20: ['oxp1_vlan10'], 21: ['lagg0']})
 check('the round\'s status: sent, the interface whose device is gone said, the agent automatic',
       ([i['key'] for i in first['interfaces']], first['missing'], first['agent'], first['how']),
-      (['wan', 'lan', 'opt2', 'opt4', 'opt5'], [{'key': 'opt6', 'descr': 'GONE', 'device': 'oxp5'}], '127.0.0.1', 'automatic'))
+      (['wan', 'lan', 'opt2', 'opt4', 'opt5'], [{'key': 'opt6', 'descr': 'GONE', 'device': 'oxp5', 'reason': 'gone'}],
+       '127.0.0.1', 'automatic'))
 check('the collector\'s counts', [(s['text'], s['sent'], s['failed'], s['error']) for s in first['collectors']][:1],
       [(one.text, 1, 0, None)])
 check('the system log: what is sent, every 20 s, and the interface not found',
       [m for m, _ in said], ['every 20 s, the counters of 6 interface(s) to %s' % ', '.join(
-          [one.text] + ([six.text] if six else [])), 'not found to send: opt6 (oxp5)'])
+          [one.text] + ([six.text] if six else [])), 'not sent: opt6 (oxp5) not on this firewall'])
 del said[:]
 clock.at += 20
 second = box.round()
@@ -1055,7 +1066,7 @@ check('the page: sending, the collector\'s counts, the interfaces with their ind
       (p['state'], p['collectors'][0]['text'], p['collectors'][0]['sent'] > 0, [(i['key'], i['index']) for i in p['interfaces']],
        p['missing'], p['xgs'], p['count_ports'], p['agent']),
       ('sending', one.text, True, [('wan', 8), ('lan', 9), ('opt2', 20), ('opt4', 11), ('opt5', 21)],
-       [{'key': 'opt6', 'descr': 'GONE', 'device': 'oxp5'}], True, True, '127.0.0.1'))
+       [{'key': 'opt6', 'descr': 'GONE', 'device': 'oxp5', 'reason': 'gone'}], True, True, '127.0.0.1'))
 check('the page: the agent not running - stopped, and what it last did not shown as now',
       (page(alive=False)['state'], page(alive=False)['collectors'][0]['sent'], page(alive=False)['at'],
        [i['index'] for i in page(alive=False)['interfaces']]), ('stopped', 0, None, [None] * 6))
