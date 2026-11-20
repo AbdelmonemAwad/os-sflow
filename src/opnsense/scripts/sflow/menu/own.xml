@@ -1,0 +1,14 @@
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+-->
+<menu>
+    <!--
+        Where os-xgs-npu is not installed: under Reporting, beside NetFlow, which exports flows as
+        this page exports counters (settled point 10). No order is given. place-menu.sh copies this
+        file, or xgs.xml, to the model's Menu/Menu.xml.
+    -->
+    <Reporting>
+        <Sflow VisibleName="sFlow" cssClass="fa fa-square-rss fa-fw" url="/ui/sflow"/>
+    </Reporting>
+</menu>

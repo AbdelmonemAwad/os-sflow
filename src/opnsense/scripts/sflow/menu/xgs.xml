@@ -1,0 +1,18 @@
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+-->
+<menu>
+    <!--
+        On an XGS appliance - os-xgs-npu installed - the page is in the XGS section, with the
+        appliance's own pages; the section has the name and attributes os-xgs-npu gives it, so the two
+        menu files make one section. It sits in os-xgs-npu's order, which is OPNsense's own: the
+        appliance's pages (10-45), the family's plugins (50-58, all taken; the new plugins of the plan
+        from 59, 48 and the number of their plan), Updates, Problem Reports and the tools (80-89), the
+        logs (90-92), About (99). This one is 71: 48 and its plan's 23 (settled point 10).
+        place-menu.sh copies this file, or own.xml, to the model's Menu/Menu.xml.
+    -->
+    <XGS VisibleName="XGS" cssClass="fa fa-microchip fa-fw" order="35">
+        <Sflow order="71" VisibleName="sFlow" cssClass="fa fa-square-rss fa-fw" url="/ui/sflow"/>
+    </XGS>
+</menu>

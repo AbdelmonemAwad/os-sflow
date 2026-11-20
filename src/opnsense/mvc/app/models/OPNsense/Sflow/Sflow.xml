@@ -1,0 +1,61 @@
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+-->
+<model>
+    <mount>//OPNsense/Sflow</mount>
+    <version>1.0.0</version>
+    <description>sFlow export</description>
+    <items>
+        <!--
+            scripts/sflow/settings.py reads these straight out of config.xml by element name, so the
+            names are not free; the agent reads them again each round when config.xml changed.
+        -->
+        <general>
+            <!-- Off by default: nothing is sent until it is on and a collector is given. -->
+            <enabled type="BooleanField">
+                <Required>Y</Required>
+                <Default>0</Default>
+            </enabled>
+            <!-- Up to two collectors, IPv4 or IPv6, the port 6343 where none is given (settled point 8):
+                 OPNsense's own field for NetFlow's destinations, with the port left optional. Two at
+                 most, and an address the agent can send to, are Sflow.php's checks. -->
+            <collectors type="IPPortField">
+                <Required>N</Required>
+                <AsList>Y</AsList>
+                <PortOptional>Y</PortOptional>
+                <ValidationMessage>An IPv4 or IPv6 address, with a port after it where it is not 6343: 192.0.2.10, 192.0.2.10:6343, 2001:db8::10 or [2001:db8::10]:6343.</ValidationMessage>
+            </collectors>
+            <!-- The interfaces to send; none chosen is every assigned one (settled point 6). Enabled ones
+                 only, as Reporting: NetFlow offers them, and never os-xgs-npu's own links - its
+                 inspector's port and the management link to the coprocessor (settings.py INTERNAL). -->
+            <interfaces type="InterfaceField">
+                <Required>N</Required>
+                <Multiple>Y</Multiple>
+                <Filters>
+                    <enable>/^(?!0).*$/</enable>
+                    <if>/^(?!(oxips|oxmgmt|mvmgmt)[0-9]+$).*/</if>
+                </Filters>
+            </interfaces>
+            <!-- Seconds between two samples of each interface's counters (settled point 5: 20). -->
+            <interval type="IntegerField">
+                <Required>Y</Required>
+                <Default>20</Default>
+                <MinimumValue>5</MinimumValue>
+                <MaximumValue>120</MaximumValue>
+                <ValidationMessage>Seconds, from 5 to 120.</ValidationMessage>
+            </interval>
+            <!-- Where the agent's address comes from (settled point 8: one of the firewall's own): an
+                 interface's address, or, left empty, the address the firewall sends from to the first
+                 collector. -->
+            <agent type="InterfaceField">
+                <Required>N</Required>
+                <BlankDesc>Automatic</BlankDesc>
+                <Filters>
+                    <enable>/^(?!0).*$/</enable>
+                    <if>/^(?!(oxips|oxmgmt|mvmgmt)[0-9]+$).*/</if>
+                </Filters>
+            </agent>
+        </general>
+    </items>
+</model>
