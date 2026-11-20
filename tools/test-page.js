@@ -421,9 +421,11 @@ check('the interfaces not sent, each with its reason: disabled, not assigned, os
 
 /* os-xgs-npu: its count of the ports on, off, or not installed */
 status(Object.assign({}, base, {count_ports: false}));
-check('Count hardware traffic on the interfaces off: a fifth card, red, with the lab\'s figure; os-xgs-npu\'s line gone',
-    [cards().length, cards()[4].cls, cards()[4].key, cards()[4].value, cards()[4].sub.indexOf('32 frames of a 137,014-frame') > 0,
-        shown('sf-xgs')], [5, 'bad', 'Hardware traffic', 'not counted', true, null]);
+check('Count hardware traffic on the interfaces off: a fifth card, red, with each appliance\'s figure named by its '
+    + 'appliance; os-xgs-npu\'s line gone',
+    [cards().length, cards()[4].cls, cards()[4].key, cards()[4].value,
+        cards()[4].sub.indexOf('32 frames of 137,014 on an XGS 3300') > 0, cards()[4].sub.indexOf('2,823 of 137,494') > 0 &&
+        cards()[4].sub.indexOf('on an XGS 136') > 0, shown('sf-xgs')], [5, 'bad', 'Hardware traffic', 'not counted', true, true, null]);
 status(Object.assign({}, base, {xgs: false, count_ports: null}));
 check('without os-xgs-npu: four cards, the line that all traffic crosses this firewall', [cards().length, shown('sf-xgs'),
     shown('sf-alone') !== null], [4, null, true]);

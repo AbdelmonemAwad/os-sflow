@@ -44,7 +44,7 @@
  "With os-xgs-npu, what the coprocessor forwards itself is counted too (XGS: Settings, Count hardware traffic on the interfaces): os-xgs-npu adds it to the port it crossed and to its VLAN, a lagg has its ports' share, and the agent adds a bridge's members' share to the bridge - so the samples count the traffic in hardware as well as what crosses this firewall.",
  "Without os-xgs-npu all traffic crosses this firewall, and the interfaces' own counters count it.",
  "XGS",
- "XGS: Settings, Count hardware traffic on the interfaces, is off: the counters see only what crosses this firewall - in the lab, 32 frames of a 137,014-frame transfer in hardware.",
+ "XGS: Settings, Count hardware traffic on the interfaces, is off: the counters see only what crosses this firewall - in the lab, of a transfer in hardware, 32 frames of 137,014 on an XGS 3300, and 2,823 of 137,494, its first second, on an XGS 136.",
  "agent %s",
  "as chosen",
  "config.xml could not be read.",

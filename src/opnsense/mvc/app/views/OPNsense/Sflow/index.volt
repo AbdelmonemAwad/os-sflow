@@ -169,7 +169,7 @@
 
             if (data.xgs && data.count_ports === false) {
                 $cards.append(card('bad', 'fa-microchip', "{{ lang._('Hardware traffic') }}", "{{ lang._('not counted') }}",
-                    "{{ lang._('XGS: Settings, Count hardware traffic on the interfaces, is off: the counters see only what crosses this firewall - in the lab, 32 frames of a 137,014-frame transfer in hardware.') }}"));
+                    "{{ lang._('XGS: Settings, Count hardware traffic on the interfaces, is off: the counters see only what crosses this firewall - in the lab, of a transfer in hardware, 32 frames of 137,014 on an XGS 3300, and 2,823 of 137,494, its first second, on an XGS 136.') }}"));
             }
 
             $('#sf-xgs').toggle(!!data.xgs && data.count_ports !== false);
