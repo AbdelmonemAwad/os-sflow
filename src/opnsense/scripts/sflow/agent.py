@@ -150,9 +150,10 @@ class Agent:
     # -- the system log, once while a thing lasts ----------------------------------------------------
 
     def say(self, key, message, error=True):
+        """Said in the system log when new, an hour after it last was, or when the clock went back."""
         now = self.clock()
         last = self.said.get(key)
-        if last is None or now - last >= AGAIN:
+        if last is None or now - last >= AGAIN or now < last:
             log(message, error)
             self.said[key] = now
 

@@ -494,6 +494,10 @@ box.round()
 clock.at += agent.AGAIN
 box.round()
 check('a failure that lasts: said again after an hour, not before', len([m for m, e in said if e]), 2)
+clock.at -= 600
+box.round()
+check('the clock set back meanwhile: said again then, not an hour later', len([m for m, e in said if e]), 3)
+clock.at += 600
 box.sockets[4] = plain
 box.round()
 one.take()

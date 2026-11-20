@@ -54,7 +54,8 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   an interface's own first address, never a CARP virtual one, so each firewall of a pair is its own agent;
 - **the sequence numbers** - each datagram's one more than the last; each interface's samples one more
   each round, started again at 1 where its counters are - an interface made again, or its index now
-  another interface's - as the specification asks;
+  another interface's - as the specification asks. Both start again at 1 when the agent does: Settings'
+  Apply, an update, a boot;
 - **the agent** - a small Python program of the plugin's own, `agent.py`, under daemon(8) as the
   firewall's service `sflow`, started at boot while it is on. It reads with FreeBSD's own netstat and
   ifconfig, sends, and changes nothing: no rule, no interface, no setting of os-xgs-npu's, and no port
@@ -129,7 +130,7 @@ show across a reload is not measured yet.
 On 2026-11-20, from this branch, away from an appliance - the checks, run under Python 3.14, PHP 8.5
 and node 24 (the page's script under node 26 too):
 
-- **the agent** - `tools/test-sflow.py`, 99 checks: the datagrams read back by a decoder written again
+- **the agent** - `tools/test-sflow.py`, 100 checks: the datagrams read back by a decoder written again
   from the specification's XDR - every field of `if_counters` in its place, counters not available all
   ones, values unknown 0, the address union, 30 samples in three datagrams of at most 1,400 bytes, their
   sequence numbers going round past 2^32 - 1; netstat's link rows and ifconfig's media, status, kinds and
@@ -138,7 +139,8 @@ and node 24 (the page's script under node 26 too):
   ones left out; rounds sent to two collectors on the loopback, IPv4 and IPv6, their counters as netstat
   gave them, a packet count past 32 bits, the sequence started again for an interface whose counters
   went back and for an index now another's, a collector refusing and coming back - said in the system log
-  once and again after an hour - netstat failing, ifconfig failing, an interface not there, off, no
+  once, again after an hour or when the clock went back - netstat failing, ifconfig failing, an interface
+  not there, off, no
   collector, config.xml unreadable; the agent's address; the status file; the loop's rounds, its stop
   within a second and a round that fails; the page's status; the command lines;
 - **the model** - `tools/test-model.php`, 55 checks: the same collectors as the agent reads them, two at
