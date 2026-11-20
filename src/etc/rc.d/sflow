@@ -70,8 +70,10 @@ sflow_start()
 	fi
 	install -d -o root -g wheel -m 0750 /var/db/os-sflow || return 1
 	echo "Starting ${name}."
+	# --service: should an agent started from a shell hold the lock, this one waits for it to end
+	# rather than ending, which daemon(8) would answer by starting it again every ten seconds
 	/usr/sbin/daemon -f -R 10 -t "${name}" -P "${sflow_super}" -p "${sflow_pid}" \
-	    "${sflow_script}" run
+	    "${sflow_script}" run --service
 }
 
 sflow_stop()

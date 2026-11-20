@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import stat
 import struct
@@ -737,14 +738,42 @@ check('the page: a pid alive that is not the agent\'s - not running', status.run
 
 if agent.fcntl is not None:
     lock = os.path.join(work, 'db', 'agent.lock')
-    holder = agent.hold(lock)
-    check('one agent at a time: the lock taken once, a second refused', (holder is not None, agent.hold(lock)),
+    first = agent.hold(lock)
+    check('one agent at a time: the lock taken once, a second refused', (first is not None, agent.hold(lock)),
           (True, None))
+    check('the holder writes its pid into the lock, for another to name it', agent.holder(lock), os.getpid())
     agent.LOCK = lock
+    handlers = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
     del said[:]
-    check('run while another agent holds the lock: ends at once, 1, and says so',
-          (agent.main(['agent.py', 'run']), said), (1, [('another agent is running: this one ends', True)]))
-    holder.close()
+    code = agent.main(['agent.py', 'run'])
+    check('run from a shell while another agent holds the lock: ends at once, 1, and names the other',
+          (code, said), (1, [('another agent is running (pid %d): this one ends' % os.getpid(), True)]))
+    del said[:]
+    naps = []
+
+    def nap(seconds):
+        naps.append(seconds)
+        if len(naps) == 3:
+            first.close()
+
+    taken = agent.take_lock(lock, True, lambda: False, sleep=nap)
+    check('the service\'s while another holds it: waits a second at a time, said once, and takes the lock when the '
+          'other ends', (taken is not None, naps, said),
+          (True, [1.0, 1.0, 1.0], [('waiting: another agent is running (pid %d), and this one starts when it ends'
+                                    % os.getpid(), False)]))
+    check('and writes its own pid there', agent.holder(lock), os.getpid())
+    naps = []
+    gone = agent.take_lock(lock, True, lambda: len(naps) >= 2, sleep=naps.append)
+    check('asked to stop while it waits: it ends, nothing taken', (gone, len(naps)), (None, 2))
+    asked = []
+    real_take = agent.take_lock
+    agent.take_lock = lambda path, service, stopped, sleep=None: asked.append(service)
+    codes = (agent.main(['agent.py', 'run', '--service']), agent.main(['agent.py', 'run']))
+    agent.take_lock = real_take
+    signal.signal(signal.SIGTERM, handlers[0])
+    signal.signal(signal.SIGINT, handlers[1])
+    check('run --service is the service\'s, which waits; run alone the shell\'s', (asked, codes), ([True, False], (1, 1)))
+    taken.close()
     again = agent.hold(lock)
     check('the lock free again once its holder ends', again is not None, True)
     again.close()

@@ -8,9 +8,10 @@ sample (if_counters), in datagrams sent over UDP to each collector. Counter samp
 point 1): no packet is sampled and nothing is captured, so no port is put in promiscuous mode (settled
 point 9).
 
-    agent.py run     the agent, as rc.d/sflow starts it under daemon(8): a round at once, then one each
-                     interval, until SIGTERM
-    agent.py show    one round as JSON, nothing sent: what the collectors would be given now
+    agent.py run [--service]    the agent: a round at once, then one each interval, until SIGTERM;
+                                --service as rc.d/sflow starts it under daemon(8)
+    agent.py show               one round as JSON, nothing sent and nothing logged: what the collectors
+                                would be given now
 
 What each round does: config.xml read again when it changed (the settings, which interfaces are
 assigned); one `netstat --libxo json -ibn` and one `ifconfig -a` (counters.py); for each interface to
@@ -28,8 +29,9 @@ status and the kind of interface come from ifconfig.
 
 It never ends on its own: a round that fails is said in the status and the system log, once while it
 lasts and again each hour, and the next round comes all the same. One agent runs at a time: `run`
-holds /var/db/os-sflow/agent.lock, and a second one started by hand ends at once, so a collector gets
-one stream of sequence numbers from this firewall.
+holds /var/db/os-sflow/agent.lock, so a collector gets one stream of sequence numbers from this
+firewall; a second one started by hand ends at once, and the service's, started while one from a shell
+holds it, waits for it to end.
 """
 
 import errno
@@ -92,16 +94,62 @@ def error_text(exc):
 
 def hold(path=LOCK):
     """The agent's lock, held for as long as it runs - one agent at a time, so a collector gets one stream
-    of sequence numbers from this firewall, whoever started it - or None when another agent holds it."""
+    of sequence numbers from this firewall, whoever started it - or None when another agent holds it.
+    The holder writes its pid into it, so another can say who holds it."""
     os.makedirs(os.path.dirname(path), mode=0o750, exist_ok=True)
-    handle = open(path, 'a')
+    handle = os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o640), 'r+', encoding='ascii')
     if fcntl is not None:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             handle.close()
             return None
+    handle.seek(0)
+    handle.truncate()
+    handle.write('%d\n' % os.getpid())
+    handle.flush()
     return handle
+
+
+def holder(path=LOCK):
+    """The pid the lock's holder wrote into it, or None."""
+    try:
+        with open(path, encoding='ascii') as handle:
+            pid = int(handle.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    return pid if pid > 1 else None
+
+
+def take_lock(path, service, stopped, sleep=time.sleep):
+    """The lock, for `run`. Started by hand (from a shell) while another agent holds it: None at once,
+    and said. Started by the service (rc.d/sflow, `run --service`): it waits - said once, with the pid
+    of the agent that holds it - trying again each second until that one ends or this one is asked to
+    stop (None then). Ending instead would be no use under daemon(8), which starts its agent again ten
+    seconds after it ends: an error line every ten seconds for as long as the other ran, and the page
+    reading the service as not running while the other sent."""
+    try:
+        held = hold(path)
+    except OSError as exc:
+        log('its lock could not be taken: %s - not started' % error_text(exc), error=True)
+        return None
+    if held is not None:
+        return held
+    other = holder(path)
+    who = ' (pid %d)' % other if other else ''
+    if not service:
+        log('another agent is running%s: this one ends' % who, error=True)
+        return None
+    log('waiting: another agent is running%s, and this one starts when it ends' % who)
+    while not stopped():
+        sleep(1.0)
+        try:
+            held = hold(path)
+        except OSError:
+            continue
+        if held is not None:
+            return held
+    return None
 
 
 def source_address(family, address, port):
@@ -430,14 +478,6 @@ def main(argv):
             print(json.dumps({'error': {'at': int(time.time()), 'message': exc.__class__.__name__}}))
         return 0
     if command == 'run':
-        try:
-            held = hold(LOCK)
-        except OSError as exc:
-            log('its lock could not be taken: %s - not started' % error_text(exc), error=True)
-            return 1
-        if held is None:
-            log('another agent is running: this one ends', error=True)
-            return 1
         stop = []
 
         def ask_stop(number, frame):
@@ -445,13 +485,16 @@ def main(argv):
 
         signal.signal(signal.SIGTERM, ask_stop)
         signal.signal(signal.SIGINT, ask_stop)
+        held = take_lock(LOCK, '--service' in argv[2:], lambda: bool(stop))
+        if held is None:
+            return 0 if stop else 1
         agent = Agent()
         log('started')
         serve(agent, lambda: bool(stop))
         log('stopped')
         held.close()
         return 0
-    print('usage: agent.py run | show', file=sys.stderr)
+    print('usage: agent.py run [--service] | show', file=sys.stderr)
     return 2
 
 

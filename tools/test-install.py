@@ -258,9 +258,9 @@ with tempfile.TemporaryDirectory() as tmp:
     run_dir = box.fake + '/var/run'
     box.forget()
     rc, out = box.sh(box.fake + RC, 'onestart')
-    check('rc.d/sflow onestart: the agent under daemon(8), started again 10 s after it ends',
+    check('rc.d/sflow onestart: the agent under daemon(8), started again 10 s after it ends, as the service',
           (rc, box.called()), (0, ['daemon -f -R 10 -t sflow -P %s/sflow.daemon.pid -p %s/sflow.pid '
-                                   '%s/usr/local/opnsense/scripts/sflow/agent.py run' % (run_dir, run_dir, box.fake)]))
+                                   '%s/usr/local/opnsense/scripts/sflow/agent.py run --service' % (run_dir, run_dir, box.fake)]))
     check('rc.d/sflow onestart: its state directory made', box.mode(STATE), 0o750)
     rc, out = box.sh(box.fake + RC, 'onestop')
     check('rc.d/sflow onestop, nothing running: said', (rc, out.strip()), (0, 'sflow is not running.'))

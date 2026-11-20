@@ -63,7 +63,9 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   Apply, an update, a boot;
 - **the agent** - a small Python program of the plugin's own, `agent.py`, under daemon(8) as the
   firewall's service `sflow`, started at boot while it is on, one at a time (a lock, so a collector gets
-  one stream from this firewall). It reads with FreeBSD's own netstat and ifconfig, sends, and changes
+  one stream from this firewall: one started from a shell beside the service ends at once, and the
+  service's, started while one from a shell runs, waits for it to end, said once in the system log
+  with its pid). It reads with FreeBSD's own netstat and ifconfig, sends, and changes
   nothing: no rule, no interface, no setting of os-xgs-npu's, and no port is ever put in promiscuous
   mode. No package is needed beside it;
 - **the page** - four cards: the agent (off, sending, not running, late), the collectors with the
