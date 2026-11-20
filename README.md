@@ -102,6 +102,9 @@ show across a reload is not measured yet.
   of a 10-second stream in hardware on an XGS 3300, about its first second on the XGS 136 (os-xgs-npu's
   measurement of 2026-10-24). Samples of those would be samples of handshakes;
 - **no flows** - a collector gets each interface's volume, not who talked to whom;
+- **no total of its own** - a VLAN's traffic is in its own interface's counters and in those of the port
+  that carries it, as the host counts a tagged frame on both, and os-xgs-npu adds the coprocessor's counts
+  to both (its driver's source): a collector adding every interface up counts that traffic twice;
 - **no counters the host does not keep** - multicast and broadcast apart, unknown protocols and drops out
   go as not available; errors and drops are the host interface's, not the switch chip's or the
   coprocessor's own (the XGS 3300's port errors are on XGS: Ports);
