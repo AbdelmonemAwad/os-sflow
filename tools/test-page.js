@@ -466,5 +466,11 @@ check('every element the script reaches is in the markup, or is base_form\'s App
     ids.filter(id => volt.indexOf('id="' + id + '"') < 0), ['applyAct', 'frm_general_progress']);
 check('base_form given that Apply and that form', volt.indexOf("'id': 'frm_general', 'apply_btn_id': 'applyAct'") > 0, true);
 
+/* the lines with and without os-xgs-npu explain, so they are OPNsense's full help, shown by Settings' own switch;
+   the outer element is the one the script shows for the state */
+check('the lines with and without os-xgs-npu: help blocks inside the elements the state shows',
+    ['sf-xgs', 'sf-alone'].map(id => new RegExp('<div id="' + id + '" style="display: none;"><div class="hidden" data-for="help_for_settings">').test(volt)),
+    [true, true]);
+
 console.log(failed ? failed + ' of ' + checks + ' checks failed' : checks + ' checks passed');
 process.exit(failed ? 1 : 0);

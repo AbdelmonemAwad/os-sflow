@@ -236,8 +236,8 @@
 <div class="text-muted clearfix sf-lines">
     <button id="refreshAct" class="btn btn-default btn-xs pull-right" type="button" title="{{ lang._('Refresh') }}"><i class="fa fa-fw fa-refresh"></i></button>
     <div>{{ lang._('Counter samples only: each interface\'s counters, no packet sampled - a collector gets the volume of each interface, not its flows.') }}</div>
-    <div id="sf-xgs" style="display: none;">{{ lang._('With os-xgs-npu, what the coprocessor forwards itself is counted too (XGS: Settings, Count hardware traffic on the interfaces): os-xgs-npu adds it to the port it crossed and to its VLAN, a lagg has its ports\' share, and the agent adds a bridge\'s members\' share to the bridge - so samples count traffic in hardware as well as what crosses this firewall.') }}</div>
-    <div id="sf-alone" style="display: none;">{{ lang._('Without os-xgs-npu all traffic crosses this firewall, and the interfaces\' own counters count it.') }}</div>
+    <div id="sf-xgs" style="display: none;"><div class="hidden" data-for="help_for_settings">{{ lang._('With os-xgs-npu, what the coprocessor forwards itself is counted too (XGS: Settings, Count hardware traffic on the interfaces): os-xgs-npu adds it to the port it crossed and to its VLAN, a lagg has its ports\' share, and the agent adds a bridge\'s members\' share to the bridge - so samples count traffic in hardware as well as what crosses this firewall.') }}</div></div>
+    <div id="sf-alone" style="display: none;"><div class="hidden" data-for="help_for_settings">{{ lang._('Without os-xgs-npu all traffic crosses this firewall, and the interfaces\' own counters count it.') }}</div></div>
     <div id="sf-sent" style="display: none;"></div>
     <div id="sf-bridges" class="text-warning" style="display: none;"></div>
     <div id="sf-missing" class="text-warning" style="display: none;"></div>
