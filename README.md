@@ -220,7 +220,7 @@ and node 24:
   one while on; the model's XML in step with the agent's defaults, bounds and patterns;
 - **the page's API** - `tools/test-mvc.php`, 10 checks: the status, Apply's order on (reload) and off,
   Settings, the configd actions;
-- **the page's script** - `tools/test-page.js`, 34 checks, under node with a stand-in jQuery: the cards
+- **the page's script** - `tools/test-page.js`, 35 checks, under node with a stand-in jQuery: the cards
   in each state, failing among them, a round's error by its code, the fifth card, the lines under them
   (sent or to send, a bridge's members left out, each interface not sent with its reason), markup in a
   value written as text, Apply;
