@@ -375,8 +375,17 @@ with tempfile.TemporaryDirectory() as tmp:
         os.remove(box.fake + path)
     box.forget()
     rc, out = box.run('pkg/post-deinstall.sh', env={'PKG_UPGRADE': ''})
-    check('post-deinstall.sh: nothing of the plugin left - the menu file, Python\'s caches, the state, the '
-          'self-update\'s files, the pidfile, the compiled page, the directories', box.plugin_files(), [])
+    # pkg removes the directories of the files it laid down after post-deinstall, each once empty: one the
+    # script removed first is a "pkg: unlinkat(...): No such file or directory" line in pkg's output.
+    owned = sorted({os.path.dirname(path) for path in source_files()}, key=len, reverse=True)
+    check('post-deinstall.sh: every directory of the package\'s files left for pkg to remove',
+          [d for d in owned if not os.path.isdir(box.fake + d)], [])
+    for d in owned:
+        while d.startswith(LOCAL + '/') and os.path.isdir(box.fake + d) and not os.listdir(box.fake + d):
+            os.rmdir(box.fake + d)
+            d = os.path.dirname(d)
+    check('post-deinstall.sh, then pkg\'s directories: nothing of the plugin left - the menu file, Python\'s '
+          'caches, the state, the self-update\'s files, the pidfile, the compiled page', box.plugin_files(), [])
     check('post-deinstall.sh: configd told, said', (box.called(), out.strip().splitlines()[-1]),
           (['service configd restart'], 'sFlow removed; its settings stay in config.xml'))
 

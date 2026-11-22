@@ -224,12 +224,12 @@ and node 24:
   in each state, failing among them, a round's error by its code, the fifth card, the lines under them
   (sent or to send, a bridge's members left out, each interface not sent with its reason), markup in a
   value written as text, Apply;
-- **the installation** - `tools/test-install.py`, 40 checks, in a temporary root: every file laid down
+- **the installation** - `tools/test-install.py`, 41 checks, in a temporary root: every file laid down
   with its mode and taken away, the menu at XGS 71 or under Reporting, nothing copied with a syntax error,
   the install's restart, the rc script starting the agent under daemon(8) as the service, its reload - a
   SIGHUP to the agent, or a start - and believing a pidfile only when its process is the agent's, the
-  agent stopped first at a removal, nothing done by the old package in an upgrade, every configd action
-  the scripts ask for there;
+  agent stopped first at a removal, the directories of the package's files left to pkg, nothing done by
+  the old package in an upgrade, every configd action the scripts ask for there;
 - **the self-update** - `tools/test-self-update.py`, 45 checks, as os-blocklists has it;
 - **the strings** - `tools/check-strings.py`: each of the 70 strings the GUI shows is in `source.json`;
   15 have their Arabic in opnsense-arabic already, the other 55 wait for it there;
