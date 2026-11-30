@@ -7,13 +7,15 @@ signature, and of a signed manifest it must not take; which release is taken aga
 installed; and what an update installs - the archive whose SHA-256 and size were signed, its tag
 confirmed - and that nothing is installed when the archive is not that one or the tag has moved.
 Nothing here asks GitHub: the releases, the list of references and the API are files in a temporary
-directory, and OpenSSL makes and checks the signatures as it does on the firewall.
+directory, GitHub's page of the latest release is a server of this test's own on 127.0.0.1, and OpenSSL
+makes and checks the signatures as it does on the firewall.
 
     python3 tools/test-self-update.py"""
 import contextlib
 import fcntl
 import glob
 import hashlib
+import http.server
 import importlib.util
 import io
 import json
@@ -23,6 +25,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -282,9 +285,64 @@ check('a manifest nested too deep to parse: refused by its signature, the check 
 publish('v1.0.9', owner, signature=False)
 check('a release with no signature: not signed yet', run('check')[1].get('message'),
       'the latest release is not signed yet: it has no release.json.sig')
-shutil.rmtree(os.path.join(RELEASES, 'latest'))
+os.remove(os.path.join(RELEASES, 'latest', 'download', 'release.json'))
 check('a release with no manifest - every release before 2026-11-07', run('check')[1].get('message'),
       'the latest release is not signed yet: it has no release.json')
+shutil.rmtree(os.path.join(RELEASES, 'latest'))
+status, said = run('check')
+check('no release published at all: nothing to take, said as none and not as a failure',
+      (status, said.get('status'), said.get('message'), su.read_json(su.RESULT).get('status'), marked()),
+      (0, 'none', 'no release is published yet', 'none', None))
+
+
+class GitHubLike(http.server.BaseHTTPRequestHandler):
+    """GitHub's answers when the latest release's manifest is a 404: its page of the latest release, a
+    redirect to where LOCATION says (a 404 when it is None), and a 404 for anything else."""
+    LOCATION = None
+    asked = []
+
+    def answer(self):
+        GitHubLike.asked.append((self.command, self.path))
+        if self.path.endswith('/releases/latest') and GitHubLike.LOCATION is not None:
+            self.send_response(302)
+            self.send_header('Location', GitHubLike.LOCATION)
+        else:
+            self.send_response(404)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    do_GET = do_HEAD = answer
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.HTTPServer(('127.0.0.1', 0), GitHubLike)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+HUB = 'http://127.0.0.1:%d/%s/releases' % (server.server_address[1], su.REPO)
+su.RELEASES = HUB
+for name, location, want in (
+        ('the list of releases: none published', HUB, (0, 'none', 'no release is published yet')),
+        ("a release's page: that release has no manifest", HUB + '/tag/v1.0.9',
+         (1, 'failed', 'the latest release is not signed yet: it has no release.json')),
+        ('no redirect: it cannot be told, said as before', None,
+         (1, 'failed', 'the latest release is not signed yet: it has no release.json'))):
+    GitHubLike.LOCATION, GitHubLike.asked = location, []
+    status, said = run('check')
+    check('GitHub, the latest release a 404 and its page leading to %s' % name,
+          (status, said.get('status'), said.get('message')), want)
+    check('...the redirect read, not followed', [a for a in GitHubLike.asked if a[0] == 'HEAD'],
+          [('HEAD', '/%s/releases/latest' % su.REPO)])
+GitHubLike.LOCATION, GitHubLike.asked = HUB, []
+with open(su.RELEASES_FROM, 'w', encoding='utf-8') as f:
+    f.write('http://127.0.0.1:%d/mirror/releases\n' % server.server_address[1])
+check('a place a test firewall names, not GitHub: not guessed at, said as before',
+      (run('check')[1].get('message'), [a for a in GitHubLike.asked if a[0] == 'HEAD']),
+      ('the latest release is not signed yet: it has no release.json', []))
+os.unlink(su.RELEASES_FROM)
+server.shutdown()
+server.server_close()
+su.RELEASES = 'file://' + RELEASES
 
 for name, fields, said in (
         ('another repository', {'repository': 'AbdelmonemAwad/os-other'}, 'has no repository'),
