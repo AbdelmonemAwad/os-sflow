@@ -354,7 +354,8 @@ and node 24:
   SIGHUP to the agent, or a start - and believing a pidfile only when its process is the agent's, the
   agent stopped first at a removal, the directories of the package's files left to pkg, nothing done by
   the old package in an upgrade, every configd action the scripts ask for there;
-- **the self-update** - `tools/test-self-update.py`, 45 checks, as os-blocklists has it;
+- **the self-update** - `tools/test-self-update.py`, 57 checks, as os-blocklists has it, and a repository
+  with no release said as none, not as a failure;
 - **the strings** - `tools/check-strings.py`: each of the 70 strings the GUI shows is in `source.json`;
   15 have their Arabic in opnsense-arabic already, the other 55 wait for it there;
 - **the rest** - every installed file removed by the uninstaller (`tools/check-uninstall.sh`), `php -l`,
@@ -394,7 +395,8 @@ As os-blocklists: taken by hand, to this repository's **releases** - from **XGS:
 *Plugins* tab, where an os-xgs-npu that lists this plugin is installed, or by running
 `/usr/local/opnsense/scripts/sflow/self-update.py` (`check` to ask). A release is installed only as its
 owner signed it (`release.json` and its Ed25519 signature, the public key in `release-keys/`), only
-forward, by the `install/install.sh` it carries. No cron entry runs it.
+forward, by the `install/install.sh` it carries. No cron entry runs it. Until the first release is
+published, a check says "no release is published yet" (status `none`), not a failure.
 
 ## Where it fits
 

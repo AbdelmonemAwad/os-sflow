@@ -12,7 +12,11 @@ else: no cron entry has ever run it.
 
 WHAT IT FOLLOWS. The repository's latest release - not main. A release is a tag its owner chose
 to publish, so a change merged on main reaches an installed firewall when it is released, not
-before. With no release published this does nothing.
+before. With no release published this does nothing, and says so: status "none", "no release is
+published yet". GitHub answers a missing release.json of the latest release and a repository with no
+release at all with the same 404, so that 404 is followed by one question to GitHub's page of the
+latest release, which leads to the release when there is one and to the list of releases when there
+is none; when that cannot be told, the 404 is said as a release that is not signed yet.
 
 SIGNED RELEASES (since 2026-11-07). A release is installed only as its owner signed it. Three files
 are published with each release on GitHub: os-sflow-<tag>.tar.gz, the tag's tree made by `git
@@ -96,6 +100,17 @@ class Unsigned(Exception):
     manifest says not a release of this plugin - the reason, said as it is."""
 
 
+class NoRelease(Exception):
+    """No release published at all: nothing to take, and nothing wrong."""
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    """A redirect read, not followed: it comes back as the HTTPError of its 3xx, its Location with it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def read_json(path):
     try:
         with open(path, encoding='utf-8') as handle:
@@ -173,6 +188,29 @@ def release_bytes(tag, name, limit):
     return data
 
 
+def release_published():
+    """Whether the place a release is read from has a release at all: True, False, or None when that
+    cannot be told. GitHub answers its page of the latest release with a redirect - to the release's
+    own page, /releases/tag/<tag>, or, with none published, to the list of releases; it is read, not
+    followed. A place a test firewall names (file://) has a latest/ when it has a release; another
+    place is not GitHub, and is not guessed at."""
+    place = releases_from()
+    if place.startswith('file://'):
+        return os.path.isdir(os.path.join(urllib.request.url2pathname(place[len('file://'):]), 'latest'))
+    if place != RELEASES:
+        return None
+    request = urllib.request.Request(place + '/latest', headers=AGENT, method='HEAD')
+    try:
+        urllib.request.build_opener(Stay).open(request, timeout=30).close()
+    except urllib.error.HTTPError as error:
+        if 300 <= error.code < 400:
+            return '/releases/tag/' in (error.headers.get('Location') or '')
+        return None
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
+        return None
+    return None
+
+
 def signature_key(data, signature):
     """The name of the public key in KEYS whose signature over data signature is - OpenSSL's own
     Ed25519 check - or '' when none is."""
@@ -238,6 +276,9 @@ def signed_manifest():
         signature = release_bytes(named_tag(data), missing, 64)
     except urllib.error.HTTPError as error:
         if error.code == 404:
+            # the latest release's manifest missing, or no latest release at all: the same 404
+            if missing == MANIFEST and release_published() is False:
+                raise NoRelease('no release is published yet') from error
             raise Unsigned('%s is not signed yet: it has no %s' % (what, missing)) from error
         raise
     key = signature_key(data, signature)
@@ -408,6 +449,8 @@ def main(argv):
             return 0
         try:
             found, signed = plan()
+        except NoRelease as reason:
+            return say({'status': 'none', 'message': str(reason)})
         except Unsigned as reason:
             return say({'status': 'failed', 'message': str(reason)})
         except urllib.error.HTTPError as error:
