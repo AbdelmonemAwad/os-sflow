@@ -354,7 +354,7 @@ and node 24:
   SIGHUP to the agent, or a start - and believing a pidfile only when its process is the agent's, the
   agent stopped first at a removal, the directories of the package's files left to pkg, nothing done by
   the old package in an upgrade, every configd action the scripts ask for there;
-- **the self-update** - `tools/test-self-update.py`, 53 checks, as os-blocklists has it, and a repository
+- **the self-update** - `tools/test-self-update.py`, 57 checks, as os-blocklists has it, and a repository
   with no release said as none, not as a failure;
 - **the strings** - `tools/check-strings.py`: each of the 70 strings the GUI shows is in `source.json`;
   15 have their Arabic in opnsense-arabic already, the other 55 wait for it there;
