@@ -22,8 +22,12 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
 > release.~~
 >
 > **Written, not released (2026-11-20).** The first part is here: counter samples of each interface,
-> the phase 0 check having shown that the hardware gives counts and not packets. Off by default. It has
-> not run on an appliance yet: what was run is under [What is tested](#what-is-tested).
+> the phase 0 check having shown that the hardware gives counts and not packets. Off by default. ~~It has
+> not run on an appliance yet: what was run is under [What is tested](#what-is-tested).~~
+>
+> **On two appliances (2026-11-22 and 2026-11-29).** It ran on the second XGS 3300 and the XGS 136;
+> what ran there, with its figures, and what has not run yet and why, is under
+> [What is tested](#what-is-tested).
 
 <p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#how-the-traffic-in-hardware-is-counted">How the traffic in hardware is counted</a> &middot; <a href="#what-it-does-not-do">What it does not do</a> &middot; <a href="#not-yet-and-why">Not yet, and why</a> &middot; <a href="#what-is-tested">What is tested</a> &middot; <a href="#installation">Installation</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#where-it-fits">Where it fits</a> &middot; <a href="#licence">Licence</a></p>
 
@@ -120,7 +124,10 @@ os-xgs-npu's sources:
 - **a VLAN that is a bridge's member, or one on a lagg or a bridge** - os-xgs-npu makes the coprocessor
   no entry for such a VLAN (its driver's source), so the host carries its traffic and counts it.
 
-All of this is read from the sources; none of it is measured yet beyond a port's figures below.
+~~All of this is read from the sources; none of it is measured yet beyond a port's figures below.~~
+All of this is read from the sources. A front port's samples and a bridge's were measured on the
+second XGS 3300 on 2026-11-22 ([What is tested](#what-is-tested)); a VLAN's and a lagg's in hardware,
+and any of it in hardware on the XGS 136, are not measured yet.
 
 These counters are what this plugin sends. Phase 0's lab measured a port's on 2026-11-19, with the same
 netstat, before the agent was written:
@@ -140,11 +147,15 @@ netstat, before the agent was written:
 
 At each filter reload os-xgs-npu discards every connection in hardware, as the ruleset they were
 authorised under is replaced (its xgs.inc): they cross the host until the coprocessor takes them again.
-The coprocessor's counts this plugin relies on are per port, not per connection, and what the samples
-show across a reload is not measured yet.
+The coprocessor's counts this plugin relies on are per port, not per connection, and ~~what the samples
+show across a reload is not measured yet~~ on the second XGS 3300 a reload 3 s into a transfer in
+hardware left the samples within 0.005 % of what the far end received, with no counter going back
+(2026-11-22).
 
-**Not measured yet:** the agent's own samples against the wire, a bridge's and a VLAN's among them -
-the lab of this phase.
+~~**Not measured yet:** the agent's own samples against the wire, a bridge's and a VLAN's among them -
+the lab of this phase.~~ The agent's own samples against the wire, a front port's and a bridge's among
+them, were measured on 2026-11-22: [What is tested](#what-is-tested). **Not measured yet:** a VLAN's and
+a lagg's in hardware, and the samples of traffic in hardware on the XGS 136.
 
 ## What it does not do
 
@@ -174,13 +185,19 @@ the lab of this phase.
 - **packet samples from the coprocessor's copies** - its copies of the frames it forwards, which
   os-xgs-npu can give a capture: on the second XGS 3300 in phase 0, a reader not in promiscuous mode got
   99.4 % and 99.55 % of a UDP stream's frames at 100 and 900 Mbit/s with nothing dropped, and dropped 7,195
-  at 500 Mbit/s; what a reader of every copy costs the host was not measured, nor anything of it on the
-  XGS 136. The plan's next part, after those measurements; until then, counters only.
-- **the lab** - none of this has run on an appliance yet. The plan's test: a collector in the lab, what
+  at 500 Mbit/s; ~~what a reader of every copy costs the host was not measured, nor anything of it on the
+  XGS 136~~. On 2026-11-29, on the same box, a reader of every copy written in Python with nothing but its
+  standard library, not in promiscuous mode, inbound only, keeping 1 frame in 1,000 by count, saw every
+  copy of a 30-second UDP stream of 1,400-byte datagrams with 0 kernel drops at 100, 500 and 900 Mbit/s
+  (8,735, 44,644 and 80,359 frames a second), at 0.7 %, 3.4 % and 5.9 % of one core; the host stayed
+  95.9 % idle or more over its eight cores. Nothing of it has run on the XGS 136 yet (below). The plan's
+  next part; until then, counters only.
+- ~~**the lab** - none of this has run on an appliance yet. The plan's test: a collector in the lab, what
   it receives against generated traffic, in hardware and through the host, on the second XGS 3300 and
   the XGS 136, the difference measured and written; with them a bridge, a VLAN and a lagg in hardware,
   a plain OPNsense, a filter reload in the middle of a transfer, an independent sFlow decoder beside
-  the lab's own, the package, and the removal.
+  the lab's own, the package, and the removal.~~ **the rest of the lab** - what ran on the two appliances
+  is under [What is tested](#what-is-tested); what has not, and why, at its end.
 - **ifOutDiscards** - sent as not available, which the specification allows when it is so in every
   sample: netstat gives drops out only with `-d`, which writes a second `dropped-packets` in the same
   JSON object, and the command the agent runs is phase 0's.
@@ -188,7 +205,114 @@ the lab of this phase.
 
 ## What is tested
 
-On 2026-11-20, from this branch, away from an appliance - the checks, run under Python 3.14, PHP 8.5
+**On two appliances**, both on OPNsense 26.7.9_1, each time installed as a user would install it - a
+copy of this branch on a box without the plugin, then `install/install.sh` - with a collector on a lab
+PC that writes down every datagram, and the box's own netstat and the far end's counts beside it. Times
+are UTC.
+
+**The second XGS 3300** (its coprocessor on vendor version 22), 2026-11-22 02:02-03:05, os-xgs-npu from
+its main of 2026-11-21:
+
+- **the installation** - `install.sh` ends 0 in 2 s; the page at XGS: sFlow, order 71, off, not among
+  System: Services; no package added;
+- **what the agent reads** - netstat's keys, the driver's `lif_counted` (a line a port), `hardware.read()`,
+  each kernel interface record named as netstat names its index, every bridge's members, lagg's ports and
+  VLAN's parent; Settings offers no os-xgs-npu link;
+- **on** - sending 0.2 s after Apply, the first datagram at once; 18 interfaces sent, every assigned one,
+  under the indices the collector got; `agent.py show` beside it gives the same indices and counters,
+  writes nothing to the system log, and `netstat -B` shows no BPF reader of the agent's;
+- **the counters in hardware** - three TCP transfers of 200,000,000 bytes from F1 to F2, the flow maker
+  on, Interval 5: each interface's delta between two samples is the box's own netstat between the same
+  times, and against the frames the far end received F2 out reads +0.096 %, +0.095 % and +0.000 %
+  (F1 in +0.097 %, +0.095 %, +0.001 %), within the plan's 0.25 %; every byte arrived;
+- **through the host** - the same with the flow maker off: +0.055 %, +0.000 % and +0.031 %;
+- **Count hardware traffic off** - the driver's `lif_apply` 0, the fifth card red, and of a transfer in
+  hardware the samples hold only what the host carried before the coprocessor took it (32 and 42 frames
+  of 136,995); then on again, read back;
+- **a filter reload** 3 s into a transfer in hardware of 2,000,000,000 bytes - 1,370,349 frames sent by
+  F2 against 1,370,277 received (+0.005 %), no counter going back, no sample sequence started again;
+- **ten minutes at 20 s** - 30 rounds with no gap; the largest datagram 1,352 bytes, 18 samples in 2
+  datagrams a round;
+- **the collectors** - two given the same 6 datagrams of 6; one made unreachable by a reject route, first
+  or second: the card amber, its "Not sent to" line, one system log line, the other still fed; the only
+  one unreachable: the card red, failing; an IPv6 collector with an IPv6 agent address; a port by name
+  and a link-local address refused, nothing saved;
+- **the agent's address** - Automatic gave the box's address toward the collector, an interface that
+  interface's first IPv4 address;
+- **Apply, off and on** - the sequences going on across two Applies, each with a round within 0.8 s;
+  off: no agent, nothing sent; on again: datagram 1 and samples from 1;
+- **the interval and its cost** - rounds 5.0 s apart at 5, 120.2 s at 120; the agent took 0.167 % of one
+  core at 5 s and 0.050 % at 20 s;
+- **a reboot** with sFlow on - the agent started at boot, a datagram within an interval, os-xgs-npu's own
+  link never sent, no index moved;
+- **two agents**, either started first - one stream; the service's agent waits, says so once, and starts
+  within 2 s of the other's end;
+- **a bridge** - 200,000,000 bytes from a host on a copper member port of bridge0 to F2: in hardware the
+  bridge's samples are its member's exactly (138,127 frames in, 13,891 out), the frames the sender's
+  within 2; through the host, the bridge, its member and the sender agree in frames and bytes. In
+  hardware os-xgs-npu's count gave that copper member 4 bytes a frame more in than the sender sent
+  (1,518 against 1,514, most likely the frame check sequence), so its octets in, and the bridge's, read
+  0.264 % high; its frames and its octets out did not. The samples carry the count as given;
+- **an independent decoder** - tcpdump 4.99.4's sFlow printer read 54 counter samples in 6 datagrams, each
+  equal to the lab decoder's, none malformed; it shows `port_name` only as "Unknown (1005)" with its
+  length;
+- **the package** - `install.sh` again while on, `make-package.sh`, `pkg add` and `pkg delete`: with the
+  commit before this branch's last, `pkg delete` printed `pkg: unlinkat(usr/local/opnsense/scripts/sflow/):
+  No such file or directory`, because post-deinstall removed the package's directories before pkg did;
+  the last commit leaves them to pkg, and on it `pkg delete` ran clean, nothing left, the settings kept;
+- **the removal** - `install/uninstall.sh`: nothing of the plugin left, no agent, nothing sent after, the
+  settings kept in config.xml.
+
+2026-11-29 15:41-15:59, os-xgs-npu 0.2.0-alpha.1.3: the earlier install taken off by its own
+`uninstall.sh` (nothing left, config.xml not saved), this branch installed again (6 checks), on (10)
+and `show` (4) passing, then removed and installed again, off.
+
+**The XGS 136** (vendor version 21), 2026-11-22 05:41-06:04, os-xgs-npu from its main of 2026-11-21:
+
+- **the installation** - ends 0 in 2 s, XGS: sFlow at 71, off; no package added (209 before and after);
+- **what the agent reads** - netstat's keys, 21 kernel interface records, the bridge's members; no
+  os-xgs-npu link offered;
+- **on** - sending 0.2 s after Apply, the first datagram at once, 15 interfaces, every assigned one, under
+  the collector's indices;
+- **through the host** - three TCP transfers of 200,000,000 bytes to a receiver on the box itself, the
+  flow maker off: F1's delta between two samples is the box's netstat to the frame and byte (for example
+  136,995 frames, 207,402,140 bytes), every byte arrived;
+- **a filter reload** 3 s into a 2,000,000,000-byte transfer through the host: every byte arrived, F1
+  equal to netstat over 11 rounds, no gap, no sequence started again;
+- **Count hardware traffic off** - the setting and `lif_apply` 0, the fifth card red, bridge0 "off" and its
+  share not growing; on again, read back;
+- **promiscuous mode** - 10 of 14 front ports promiscuous before the agent and while it runs; the agent
+  has no BPF reader;
+- **a VLAN on a bridge0 member** - the page and one system log line name the member; both gone once the
+  VLAN is;
+- **an independent decoder** - tcpdump 4.99.6's: 45 counter samples in 6 datagrams equal to the lab
+  decoder's, none malformed;
+- **the removal**, then **a reboot** with sFlow on: the agent started at boot, os-xgs-npu's own link never
+  sent, no index moved.
+
+2026-11-30 00:39-00:46, os-xgs-npu 0.2.0-alpha.1.3: the earlier install taken off by its own
+`uninstall.sh` (nothing left), this branch installed again, off.
+
+**Not run on an appliance yet, and why:**
+
+- **traffic in hardware on the XGS 136** - the counters in hardware against the far end, the driver's
+  `lif_counted` port lines (it prints a port only once a hardware count has come for it, and none had),
+  a transfer through bridge0, and a transfer in hardware with Count hardware traffic off. The far end is
+  the second XGS 3300's host beyond the 136's Port8, and the lab PC had no route to it through the 136:
+  on 2026-11-30 its ping from its address on the 136's F1 failed with nothing sent. They wait on that
+  route, made by hand on the PC with administrator rights; a transfer through bridge0 also needs a host
+  with an address on one of its members;
+- **a VLAN in hardware** (second XGS 3300) - the lab VLAN was made and sent, but none of its 5 frames
+  reached the far end, a virtual machine whose network adapter most likely does not pass tagged frames as
+  it is set up (not verified: reading it needs administrator rights). It waits on a VLAN trunk set on
+  that adapter;
+- **a lagg** - none is cabled on the second XGS 3300; it waits on recabling;
+- **a plain OPNsense**, without os-xgs-npu - its lab virtual machine needs administrator rights to start;
+- **a CARP address** as the agent's - neither box has one;
+- **the page in a browser**, in either theme or language - on the boxes the page's data was read through
+  `configctl sflow status`, `agent.py show` and the page's controller.
+
+**Away from an appliance**, on 2026-11-20, from this branch - the checks, run under Python 3.14, PHP 8.5
 and node 24:
 
 - **the agent** - `tools/test-sflow.py`, 162 checks: the datagrams read back by a decoder written again
@@ -237,8 +361,9 @@ and node 24:
   `py_compile` and pyflakes, `sh -n`, XML and JSON, nothing private, no Arabic in the code, the copyright
   line; and, by hand, the page kit (kit).
 
-Not tested: anything on an appliance (above), the kernel's record and os-xgs-npu's driver's among it -
-the tests give both as fixtures.
+~~Not tested: anything on an appliance (above), the kernel's record and os-xgs-npu's driver's among it -
+the tests give both as fixtures.~~ Away from an appliance the tests give the kernel's interface record
+and os-xgs-npu's driver's count as fixtures; both were read on the appliances above.
 
 ## Installation
 
