@@ -1,0 +1,92 @@
+<?xml version="1.0"?>
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+
+    The parts of an OPNsense 26.7 config.xml the agent reads, laid out as an XGS 3300's: the assigned
+    interfaces - a port that is off, a VLAN, a lagg, a cage, one whose device is gone, os-xgs-npu's
+    management link, and the two OPNsense makes itself - sFlow's settings, and XGS: Settings' count_ports.
+    Every address a documentation one.
+-->
+<opnsense>
+  <interfaces>
+    <wan>
+      <enable>1</enable>
+      <if>oxp0</if>
+      <descr>WAN</descr>
+      <ipaddr>dhcp</ipaddr>
+    </wan>
+    <lan>
+      <enable>1</enable>
+      <if>oxp1</if>
+      <descr>LAN</descr>
+      <ipaddr>198.51.100.1</ipaddr>
+      <subnet>24</subnet>
+    </lan>
+    <opt1>
+      <if>oxp2</if>
+      <descr>SPARE</descr>
+    </opt1>
+    <opt2>
+      <enable>1</enable>
+      <if>oxp1_vlan10</if>
+      <descr>GUESTS</descr>
+      <ipaddr>203.0.113.1</ipaddr>
+      <subnet>24</subnet>
+    </opt2>
+    <opt3>
+      <enable>1</enable>
+      <if>oxmgmt0</if>
+      <descr>NPUMGMT</descr>
+    </opt3>
+    <opt4>
+      <enable>1</enable>
+      <if>oxp3</if>
+      <descr>CAGE</descr>
+    </opt4>
+    <opt5>
+      <enable/>
+      <if>lagg0</if>
+      <descr>TRUNK</descr>
+    </opt5>
+    <opt6>
+      <enable>1</enable>
+      <if>oxp5</if>
+      <descr>GONE</descr>
+    </opt6>
+    <lo0>
+      <internal_dynamic>1</internal_dynamic>
+      <descr>Loopback</descr>
+      <enable>1</enable>
+      <if>lo0</if>
+      <ipaddr>127.0.0.1</ipaddr>
+      <type>none</type>
+      <virtual>1</virtual>
+    </lo0>
+    <wireguard>
+      <internal_dynamic>1</internal_dynamic>
+      <enable>1</enable>
+      <if>wireguard</if>
+      <descr>WireGuard (Group)</descr>
+      <type>group</type>
+      <virtual>1</virtual>
+    </wireguard>
+  </interfaces>
+  <OPNsense>
+    <Sflow version="1.0.0">
+      <general>
+        <enabled>1</enabled>
+        <collectors>192.0.2.10,[2001:db8::10]:6344</collectors>
+        <interfaces/>
+        <interval>20</interval>
+        <agent/>
+      </general>
+    </Sflow>
+    <XGS version="1.3.0">
+      <general>
+        <count_ports>1</count_ports>
+        <count_to_pf>1</count_to_pf>
+      </general>
+    </XGS>
+  </OPNsense>
+</opnsense>

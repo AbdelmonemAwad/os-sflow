@@ -1,0 +1,14 @@
+<!--
+    SPDX-License-Identifier: BSD-2-Clause
+    Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+-->
+<acl>
+    <page-reporting-sflow>
+        <name>Reporting: sFlow</name>
+        <description>Allow access to sFlow: where the interfaces' counters are sent, what was sent, and its settings</description>
+        <patterns>
+            <pattern>ui/sflow/*</pattern>
+            <pattern>api/sflow/*</pattern>
+        </patterns>
+    </page-reporting-sflow>
+</acl>
