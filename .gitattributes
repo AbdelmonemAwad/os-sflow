@@ -35,3 +35,7 @@ tools/test-sflow.py export-ignore
 # README.md is left out too, as in os-blocklists since 2026-10-30: nothing on an appliance reads it.
 # LICENSE stays, the terms the code is given under.
 /README.md export-ignore
+
+# contract.json says what the plugin relies on in OPNsense, for os-xgs-npu's plugin-contract check;
+# nothing on an appliance reads it.
+/contract.json export-ignore
