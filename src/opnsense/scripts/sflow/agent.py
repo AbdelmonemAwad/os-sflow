@@ -572,6 +572,9 @@ def woke(again):
     return True
 
 
+ORIGIN = 'agent.py, from os-sflow (https://github.com/AbdelmonemAwad/os-sflow)'
+
+
 def main(argv):
     command = argv[1] if len(argv) > 1 else ''
     if command == 'show':
@@ -588,11 +591,13 @@ def main(argv):
         del again[:]
         agent = Agent()
         log('started')
+        log(ORIGIN)
         serve(agent, lambda: bool(stop), woken=lambda: woke(again))
         log('stopped')
         held.close()
         return 0
     print('usage: agent.py run [--service] | show', file=sys.stderr)
+    print(ORIGIN, file=sys.stderr)
     return 2
 
 
