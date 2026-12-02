@@ -229,6 +229,7 @@ def main(argv):
         print(json.dumps({'enabled': conf['enabled'], 'read': conf['read']}))
         return 0
     print('usage: settings.py enabled', file=sys.stderr)
+    print('settings.py, from os-sflow (https://github.com/AbdelmonemAwad/os-sflow)', file=sys.stderr)
     return 2
 
 
