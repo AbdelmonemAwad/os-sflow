@@ -22,6 +22,7 @@ What is checked, with stand-ins and no OPNsense:
     python3 tools/test-selfcheck-core.py
 """
 import importlib
+import io
 import json
 import os
 import re
@@ -228,6 +229,17 @@ os.remove(os.path.join(WORK, 'selfcheck.json'))
 core.main(['--after', 'recheck'], Fake)
 ok(printed and 'nothing switched off' in printed[-1], 'the hourly look with nothing off reads its record and ends')
 del core.print
+
+importlib.reload(core)
+real_stderr, sys.stderr = sys.stderr, io.StringIO()
+try:
+    rc = core.main(['--help'])
+    helped = sys.stderr.getvalue()
+finally:
+    sys.stderr = real_stderr
+ok(rc == 0 and '--after recheck' in helped and 'WHAT.' not in helped
+   and helped.rstrip().endswith('selfcheck.py, from %s (https://github.com/AbdelmonemAwad/%s)' % (DATA['plugin'], DATA['plugin'])),
+   'its help gives the ways to run it and says where it comes from: this plugin')
 
 # ------------------------------------------------------------------- the contract on a made-up firewall
 importlib.reload(core)

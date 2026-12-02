@@ -773,9 +773,20 @@ def take(lock, wait):
             time.sleep(1)
 
 
+def origin():
+    """Where this script comes from, for its help: the plugin it was written into, by os-xgs-npu's kit."""
+    name = data().get('plugin')
+    if not isinstance(name, str) or not re.match(r'^[a-z0-9][a-z0-9-]*$', name):
+        return 'selfcheck.py, from os-xgs-npu (https://github.com/AbdelmonemAwad/os-xgs-npu)'
+    return 'selfcheck.py, from %s (https://github.com/AbdelmonemAwad/%s)' % (name, name)
+
+
 def main(argv, plugin=None):
     global PLUGIN
     PLUGIN = plugin
+    if '--help' in argv or '-h' in argv:
+        sys.stderr.write(__doc__.split('\nWHAT.', 1)[0].rstrip() + '\n\n' + origin() + '\n')
+        return 0
     if '--status' in argv:
         print(json.dumps(record(), sort_keys=True))
         return 0
