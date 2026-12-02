@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+"""The self-check's safe mode as the plugin's scripts read it. selfcheck.py writes RECORD; this reads it, and
+nothing else - no import of the plugin's own, so every script can import it. Written by os-xgs-npu's
+tools/selfcheck/generate.py from selfcheck.json.
+
+    off('<part>')   the record of that part switched off - {'since', 'checks', 'opnsense'} - or None
+    since()         when RECORD last changed (its mtime), or None: a watcher that runs for a while reads it
+                    again when it changes
+
+A part is off only where the last run of the self-check found a check of its own failing; a RECORD missing
+or unreadable switches nothing off. SELFCHECK_RECORD in the environment, where set, is read instead - ''
+none: the self-check's own probes look at what the part would do with nothing switched off.
+"""
+import json
+import os
+
+RECORD = '/var/db/os-sflow/selfcheck.json'
+
+
+def path():
+    return os.environ.get('SELFCHECK_RECORD', RECORD)
+
+
+def record(where=None):
+    """RECORD as a dict; {} where it is missing or not what selfcheck.py writes."""
+    where = path() if where is None else where
+    if not where:
+        return {}
+    try:
+        with open(where, encoding='utf-8') as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def off(part, where=None):
+    """The record of a part the self-check switched off, or None where it is on."""
+    parts = record(where).get('off')
+    if isinstance(parts, dict) and isinstance(parts.get(part), dict):
+        return parts[part]
+    return None
+
+
+def since(where=None):
+    where = path() if where is None else where
+    try:
+        return os.stat(where).st_mtime if where else None
+    except OSError:
+        return None

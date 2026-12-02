@@ -402,6 +402,29 @@ published, a check says "no release is published yet" (status `none`), not a fai
 
 It is one part of the [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu) project, which puts OPNsense on Sophos XGS hardware, and works the way its other plugins do: changes by pull request, a release installed from **XGS: Updates**, its Arabic in [opnsense-arabic](https://github.com/AbdelmonemAwad/opnsense-arabic)'s catalogue. It installs the same on a plain OPNsense, where every frame crosses the firewall and the interfaces' own counters count it. OPNsense's Reporting: NetFlow is left as it is.
 
+<!-- selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json -->
+
+## Self-check
+
+At boot, after every update of OPNsense and after every install or update of the plugin, sFlow looks at
+what it relies on in OPNsense as it is on this firewall now: the files, classes, methods, configd actions and
+templates its `contract.json` names, and what its own checks read (`configctl sflow selfcheck` runs it by
+hand). Where something of a part no longer holds, that part alone is switched off - the rest of the plugin
+and the traffic go on - and OPNsense's status, the bell in its header, names it until a later check passes
+again: within the hour, at the next boot or after the next update. Each part switched off is an error line in
+the system log under `sflow`, which os-xgs-npu's problem reporter sends, keeps or leaves as its owner chose.
+
+| Part | Switched off | What it looks at |
+|---|---|---|
+| Export to the collectors | Nothing is sent to the collectors: their graphs stop rather than draw counters read wrongly. The agent goes on reading, and the page shows what it reads. | FreeBSD's netstat answering in the JSON the agent reads its counters from, each link row with its counters. |
+
+The self-checks of all the plugins installed look one after another, never all at once. The record of the
+last one is `/var/db/os-sflow/selfcheck.json`. It cannot see what no file and no command shows - how OPNsense
+behaves with real traffic - which os-xgs-npu's behaviour tests look at on a lab appliance before a release
+reaches anyone.
+
+<!-- selfcheck: end -->
+
 ## Licence
 
 BSD 2-Clause - see [LICENSE](LICENSE).

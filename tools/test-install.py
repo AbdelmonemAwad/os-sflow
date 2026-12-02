@@ -319,6 +319,9 @@ with tempfile.TemporaryDirectory() as tmp:
     box.forget()
     rc, out = box.run('install/uninstall.sh')
     calls = box.called()
+    check('uninstall.sh: a self-check still running stopped (the self-check kit\'s block)',
+          [c for c in calls if '/selfcheck' in c], ['pkill -f %s/usr/local/opnsense/scripts/[s]flow/selfcheck' % box.fake])
+    calls = [c for c in calls if '/selfcheck' not in c]
     check('uninstall.sh: the agent stopped first, while the hook is there, then what the rc script did not find',
           calls[:3], ['rc.d sflow onestop hook=yes', 'pkill -f daemon: [s]flow\\[',
                       'pkill -f %s/usr/local/opnsense/scripts/[s]flow/' % box.fake])

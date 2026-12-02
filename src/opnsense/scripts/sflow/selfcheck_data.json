@@ -1,0 +1,126 @@
+{
+ "kit": 1,
+ "opnsense": [
+  {
+   "entry": "/usr/local/etc/rc.configure_plugins",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/etc/rc.d/configd",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/mvc/app/views/layout_partials/base_form.volt",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/mvc/script/run_migrations.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "/usr/local/opnsense/scripts/firmware/register.php",
+   "part": null,
+   "section": "files"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\ApiMutableModelControllerBase",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\BaseModel",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\BaseModel::performValidation",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\BooleanField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\IPPortField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\IntegerField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\FieldTypes\\InterfaceField",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::getForm",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\IndexController::indexAction",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Base\\Messages\\Message",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "OPNsense\\Core\\Backend::configdRun",
+   "part": null,
+   "section": "classes"
+  },
+  {
+   "entry": "configd_run",
+   "part": null,
+   "section": "functions"
+  }
+ ],
+ "own": [
+  "/usr/local/etc/cron.d/sflow-selfcheck",
+  "/usr/local/etc/rc.syshook.d/start/50-sflow-selfcheck",
+  "/usr/local/etc/rc.syshook.d/update/50-sflow-selfcheck",
+  "/usr/local/opnsense/mvc/app/library/OPNsense/System/Status/SflowSelfCheckStatus.php",
+  "/usr/local/opnsense/scripts/sflow/safemode.py",
+  "/usr/local/opnsense/scripts/sflow/selfcheck.py",
+  "/usr/local/opnsense/scripts/sflow/selfcheck_core.py",
+  "/usr/local/opnsense/scripts/sflow/selfcheck_data.json",
+  "/usr/local/opnsense/scripts/sflow/selfcheck_probe.php",
+  "/usr/local/opnsense/service/conf/actions.d/actions_sflow.conf"
+ ],
+ "parts": {
+  "export": "the export to the collectors"
+ },
+ "plugin": "os-sflow",
+ "record": "/var/db/os-sflow/selfcheck.json",
+ "services": true,
+ "state_dir": "/var/db/os-sflow",
+ "tag": "sflow",
+ "title": "sFlow"
+}

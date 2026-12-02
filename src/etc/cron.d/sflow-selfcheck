@@ -1,0 +1,10 @@
+#-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+#
+# Every hour, while sFlow's self-check has a part switched off (selfcheck.py --after recheck): its checks
+# again, so a part whose checks pass again comes back on within the hour, not at the next boot or
+# update. With nothing off it reads its record and exits; while an update, an install or the boot is
+# going on, the next hour looks. Written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json.
+
+41 * * * * root /usr/local/opnsense/scripts/sflow/selfcheck.py --after recheck > /dev/null 2>&1
