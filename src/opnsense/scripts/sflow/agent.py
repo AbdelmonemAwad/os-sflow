@@ -2,6 +2,9 @@
 #-
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-sflow (https://github.com/AbdelmonemAwad/os-sflow). Any copy, port, translation or
+# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+# text; removing them infringes the author's copyright.
 #
 """The sFlow agent: every interval, each chosen interface's counters as one sFlow version 5 counter
 sample (if_counters), in datagrams sent over UDP to each collector. Counter samples only (settled
@@ -53,6 +56,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import counters                                                          # noqa: E402
 import hardware                                                          # noqa: E402
+import safemode                                                          # noqa: E402
 import settings                                                          # noqa: E402
 import sflow                                                             # noqa: E402
 
@@ -398,6 +402,10 @@ class Agent:
         """The datagrams to each collector, the same to all; what went and what failed kept per
         collector. A collector that refuses one is not sent the rest of this round."""
         known = set()
+        if safemode.off('export'):
+            # the self-check (selfcheck.py) switched the export off: the counters are not read as they should
+            # be, and a collector's graphs would draw wrong ones - nothing is sent until a check passes
+            return
         for collector in conf['collectors']:
             known.add(collector['text'])
             stats = self.collectors.setdefault(collector['text'], {

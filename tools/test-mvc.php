@@ -3,6 +3,9 @@
 /*
  * SPDX-License-Identifier: BSD-2-Clause
  * Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+ * Origin: os-sflow (https://github.com/AbdelmonemAwad/os-sflow). Any copy, port, translation or
+ * rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+ * text; removing them infringes the author's copyright.
  *
  * The page's API (Api/ServiceController and Api/SettingsController) and its index, run as OPNsense runs
  * them, with stand-ins for what they reach of OPNsense's MVC: ApiControllerBase and
@@ -171,7 +174,7 @@ namespace {
     /* every configd action the API asks for is the plugin's */
     $actions = file_get_contents(dirname(__DIR__) . '/src/opnsense/service/conf/actions.d/actions_sflow.conf');
     preg_match_all('/^\[(\w+)\]$/m', $actions, $found);
-    check($found[1] === ['status', 'start', 'stop', 'restart', 'reload'],
+    check($found[1] === ['status', 'start', 'stop', 'restart', 'reload', 'selfcheck'],
           'configd: status, start, stop, restart and reload, the API\'s and the service\'s');
 
     echo $failed ? "$failed of $checks checks failed\n" : "$checks checks passed\n";

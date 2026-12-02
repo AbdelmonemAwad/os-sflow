@@ -1,6 +1,9 @@
 {#
  # SPDX-License-Identifier: BSD-2-Clause
  # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+ # Origin: os-sflow (https://github.com/AbdelmonemAwad/os-sflow). Any copy, port, translation or
+ # rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+ # text; removing them infringes the author's copyright.
  #
  # Reporting: sFlow (XGS: sFlow when os-xgs-npu is installed) - the interfaces' counters sent to up to
  # two collectors as sFlow version 5 counter samples: four cards, a fifth where the coprocessor's

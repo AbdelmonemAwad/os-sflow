@@ -1,0 +1,18 @@
+#!/bin/sh
+#-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+#
+# sFlow's self-check after an update of OPNsense (scripts/sflow/selfcheck.py). Written by os-xgs-npu's
+# tools/selfcheck/generate.py from selfcheck.json.
+#
+# The level is "update": OPNsense's core package runs `rc.syshook update` at the end of its +POST_INSTALL,
+# at every install or update of it - every OPNsense update, minor ones too, whatever started it. It runs
+# inside pkg's transaction, and the firmware run goes on after it, so the check is started detached and
+# waits (--wait) until pkg has ended. A reboot before it ends the wait, and the boot's check looks instead.
+# Nothing here can fail or hold up the update.
+
+S=/usr/local/opnsense/scripts/sflow/selfcheck.py
+[ -x "${S}" ] || exit 0
+/usr/sbin/daemon -f "${S}" --after update --wait
+exit 0

@@ -1,0 +1,20 @@
+{
+ "selfcheck": 1,
+ "plugin": "os-sflow",
+ "scripts": "sflow",
+ "tag": "sflow",
+ "title": "sFlow",
+ "location": "/ui/sflow",
+ "status": "SflowSelfCheck",
+ "parts": {
+  "export": {
+   "name": "the export to the collectors",
+   "label": "Export to the collectors",
+   "off": "Nothing is sent to the collectors: their graphs stop rather than draw counters read wrongly. The agent goes on reading, and the page shows what it reads.",
+   "looks": "FreeBSD's netstat answering in the JSON the agent reads its counters from, each link row with its counters."
+  }
+ },
+ "contract": {},
+ "skip": [],
+ "models": []
+}
