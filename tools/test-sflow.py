@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-sflow (https://github.com/AbdelmonemAwad/os-sflow). Any copy, port, translation or
+# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+# text; removing them infringes the author's copyright.
 """The agent away from a firewall: what it reads, what it builds, what it sends and what it says.
 
 The datagrams are decoded here by a reader written again from sFlow version 5's own XDR
