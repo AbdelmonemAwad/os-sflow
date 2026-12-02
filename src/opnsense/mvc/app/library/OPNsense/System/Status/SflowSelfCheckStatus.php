@@ -3,9 +3,6 @@
 /*
  * SPDX-License-Identifier: BSD-2-Clause
  * Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
- * Origin: os-sflow (https://github.com/AbdelmonemAwad/os-sflow). Any copy, port, translation or
- * rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
- * text; removing them infringes the author's copyright.
  *
  * sFlow's safe mode in OPNsense's own status, the bell in its header, where OPNsense says what needs the
  * owner's eye. OPNsense 26.7's SystemStatus takes every class of this folder that extends AbstractStatus, by

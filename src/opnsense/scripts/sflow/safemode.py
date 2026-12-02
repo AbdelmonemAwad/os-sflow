@@ -1,8 +1,5 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Origin: os-sflow (https://github.com/AbdelmonemAwad/os-sflow). Any copy, port, translation or
-# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
-# text; removing them infringes the author's copyright.
 """The self-check's safe mode as the plugin's scripts read it. selfcheck.py writes RECORD; this reads it, and
 nothing else - no import of the plugin's own, so every script can import it. Written by os-xgs-npu's
 tools/selfcheck/generate.py from selfcheck.json.
