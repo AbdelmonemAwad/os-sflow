@@ -15,7 +15,7 @@
 > install only this project's signed releases. Full notice: [npuforge.org/notice](https://npuforge.org/notice/).
 
 <p align="center">
-  <img alt="status: written, not released" src="https://img.shields.io/badge/status-written%2C%20not%20released-lightgrey.svg?style=flat-square">
+  <a href="https://github.com/AbdelmonemAwad/os-sflow/releases/latest"><img alt="the newest release" src="https://img.shields.io/github/v/release/AbdelmonemAwad/os-sflow?sort=semver&amp;style=flat-square&amp;label=release&amp;color=8250df"></a>
   <a href="https://github.com/AbdelmonemAwad/os-sflow/actions/workflows/checks.yml"><img alt="checks on main" src="https://img.shields.io/github/actions/workflow/status/AbdelmonemAwad/os-sflow/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
   <a href="LICENSE"><img alt="licence: BSD-2-Clause" src="https://img.shields.io/badge/licence-BSD--2--Clause-blue.svg?style=flat-square"></a>
   <a href="#what-is-tested"><img alt="OPNsense 26.7" src="https://img.shields.io/badge/OPNsense-26.7-d94f00.svg?style=flat-square"></a>
@@ -31,7 +31,7 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
 > sFlow Export as a plugin of its own. No code has been written or moved into it, and there is no
 > release.~~
 >
-> **Written, not released (2026-11-20).** The first part is here: counter samples of each interface,
+> ~~**Written, not released (2026-11-20).**~~ **1.0.0, the first release (2026-12-02).** The first part is here: counter samples of each interface,
 > the phase 0 check having shown that the hardware gives counts and not packets. Off by default. ~~It has
 > not run on an appliance yet: what was run is under [What is tested](#what-is-tested).~~
 >
@@ -378,8 +378,9 @@ and os-xgs-npu's driver's count as fixtures; both were read on the appliances ab
 
 ## Installation
 
-It is not in the OPNsense plugin repository, so there is no `pkg install os-sflow`, and there is no
-release yet.
+It is not in the OPNsense plugin repository, so there is no `pkg install os-sflow`. ~~There is no
+release yet.~~ Its releases, each with its package, are under
+[Releases](https://github.com/AbdelmonemAwad/os-sflow/releases).
 
 **From a checkout** of this repository, on the firewall, as root:
 
@@ -396,7 +397,7 @@ agent that runs is started again on the new code, its sequence numbers from 1.
 `sh install/uninstall.sh` stops the agent and removes its files, its menu entry and what it last did.
 The settings stay in config.xml.
 
-**From a package**, once there is a release: `tools/make-package.sh` builds it on a firewall, and
+**From a package**, ~~once there is a release~~ attached to each release: `tools/make-package.sh` builds it on a firewall, and
 `release.yml` in a FreeBSD virtual machine for each release, as os-blocklists does.
 
 ## Updates
@@ -405,8 +406,9 @@ As os-blocklists: taken by hand, to this repository's **releases** - from **XGS:
 *Plugins* tab, where an os-xgs-npu that lists this plugin is installed, or by running
 `/usr/local/opnsense/scripts/sflow/self-update.py` (`check` to ask). A release is installed only as its
 owner signed it (`release.json` and its Ed25519 signature, the public key in `release-keys/`), only
-forward, by the `install/install.sh` it carries. No cron entry runs it. Until the first release is
-published, a check says "no release is published yet" (status `none`), not a failure.
+forward, by the `install/install.sh` it carries. No cron entry runs it. ~~Until the first release is
+published,~~ Where no release is published, a check says "no release is published yet" (status `none`),
+not a failure.
 
 ## Where it fits
 
