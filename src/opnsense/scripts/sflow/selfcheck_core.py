@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-xgs-npu (https://github.com/AbdelmonemAwad/os-xgs-npu). Any copy, port, translation or
+# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+# text; removing them infringes the author's copyright.
 """A plugin's self-check and its safe mode: the part every plugin shares (2026-12-02).
 
 Written into each plugin by os-xgs-npu's tools/selfcheck/generate.py, the same bytes in every one, beside
@@ -23,8 +26,9 @@ well, else the reason; a check that stops is failed, the error its reason. The c
                       entry of a part fails that part, one of no part is a warning
   rules-render        where the plugin has a firewall hook: its rules as OPNsense's own classes write them
                       (selfcheck_probe.php's dry run, read only) - each still the action, the direction, the
-                      tables, addresses and interface it was given (judge()), and the plugin's own judgement
-                      of them (judge_rules() in its selfcheck.py)
+                      tables, addresses and interface it was given (judge()), the block rules of a direction
+                      not all written commented out (unplaced()), and the plugin's own judgement of them
+                      (judge_rules() in its selfcheck.py)
   own-files           the plugin's own files the self-check and its hooks need: a warning
   services            pf on, configd and cron running: a warning
 and the plugin's own (@check in its selfcheck.py).
@@ -365,7 +369,8 @@ def literal(value):
 
 def judge(rule):
     """What OPNsense dropped of a rule it was given: [reasons]. rule is {"conf", "text"} from the probe; its
-    lines commented out (a rule OPNsense could not place) block and pass nothing, and are not looked at."""
+    lines commented out (a rule OPNsense could not place) block and pass nothing, and are not looked at here:
+    unplaced() looks at the block rules written so."""
     conf = rule.get('conf') if isinstance(rule.get('conf'), dict) else {}
     lines = [line for line in str(rule.get('text') or '').splitlines() if line.strip() and not line.lstrip().startswith('#')]
     descr = str(conf.get('descr') or '?')
@@ -412,6 +417,54 @@ def judge(rule):
     return problems
 
 
+# A line of a rule OPNsense could not place is written commented out, "#" first, after a "#debug:" line of
+# its reasons, "|" between them (Rule::ruleToText()). The one reason that is the owner's, not OPNsense's: the
+# rule's interface is not there - disabled or taken away - and OPNsense's own rules on it go the same way.
+NOT_THERE = re.compile(r'^Interface \S+ not found$')
+
+
+def unplaced(rules):
+    """The directions the plugin blocks nothing in: [reasons]. A block rule written commented out blocks
+    nothing, and judge() does not look at it; where every block rule of one direction - the hook's and the
+    data's samples together - was written so, the part blocks nothing that way while it is on: that fails, as
+    os-blocklists' self-check fails where OPNsense wrote none of its rules of a kind. One left out among others
+    written is a rule of the owner's OPNsense could not place, and fails nothing. A rule given disabled is not
+    counted, nor a line commented out because its interface is not there (NOT_THERE)."""
+    given = {}
+    for rule in rules:
+        conf = rule.get('conf') if isinstance(rule.get('conf'), dict) else {}
+        # given disabled as Rule.php reads it, by PHP's empty(): '0' is not
+        disabled = bool(conf.get('disabled')) and conf.get('disabled') != '0'
+        if ACTION.get(str(conf.get('type') or 'pass')) != 'block' or disabled:
+            continue
+        lines = [line.strip() for line in str(rule.get('text') or '').splitlines() if line.strip()]
+        written, why, debug = False, [], []
+        for line in lines:
+            if line.startswith('#debug:'):
+                debug = [r.strip() for r in line[len('#debug:'):].split('|') if r.strip()]
+                continue
+            if not line.startswith('#'):
+                written = True
+            elif not any(NOT_THERE.match(r) for r in debug):
+                why.extend(debug or ['no reason given'])
+            debug = []
+        # written "in" where no direction is given, and with none where it is "any" (FilterRule's procorder)
+        direction = str(conf.get('direction') or 'in')
+        group = given.setdefault('' if direction == 'any' else direction, {'written': False, 'descr': [], 'why': []})
+        if written:
+            group['written'] = True
+        elif why or not lines:
+            group['descr'].append(str(conf.get('descr') or '?'))
+            group['why'].extend(why or ['nothing written'])
+    problems = []
+    for direction, group in sorted(given.items(), key=lambda item: (item[0] == '', item[0])):
+        if group['written'] or not group['descr']:
+            continue
+        problems.append('every "block%s" rule written commented out, blocking nothing (%s): %s' % (
+            ' ' + direction if direction else '', named(dict.fromkeys(group['why'])), named(group['descr'])))
+    return problems
+
+
 def rules_check():
     """The firewall hook's dry run (selfcheck_probe.php): None where the plugin has no hook, else a result."""
     hook = data().get('firewall')
@@ -431,6 +484,7 @@ def rules_check():
         rules = [r for r in dry.get('rules') or [] if isinstance(r, dict)]
         for rule in rules:
             reasons.extend(judge(rule))
+        reasons.extend(unplaced(rules))
         own = getattr(PLUGIN, 'judge_rules', None)
         if own is not None and not dry.get('stopped'):
             reasons.extend(own(rules, dry))
