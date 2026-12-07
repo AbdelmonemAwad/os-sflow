@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-xgs-npu (https://github.com/AbdelmonemAwad/os-xgs-npu). Any copy, port, translation or
+# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+# text; removing them infringes the author's copyright.
 """The self-check's common part, held to this plugin (os-xgs-npu's tools/selfcheck/test_selfcheck_core.py,
 written here by its generate.py: change it there).
 
@@ -15,7 +18,8 @@ What is checked, with stand-ins and no OPNsense:
   - the contract read on a made-up firewall: each section, an entry missing failing its own part;
   - the firewall dry run's judgement on lines as OPNsense 26.7's Rule::ruleToText() writes them (rendered by
     opnsense/core 26.7's own classes): a table, an address, an interface, the action, the direction or
-    quick lost is a failure, a rule commented out is not;
+    quick lost is a failure, a rule commented out is not - but every block rule of a direction commented
+    out is, unless only because its interface is not there;
   - with PHP, where there is one: the warning in OPNsense's status, the hook's reading of the record, and
     the probe's dry run through a stand-in of the firewall's plugin system.
 
@@ -317,12 +321,56 @@ ok(any('direction' in p for p in core.judge(dict(GOOD, text=GOOD['text'].replace
 ok(any('quick' in p for p in core.judge(dict(GOOD, text=GOOD['text'].replace(' quick', '')))), 'quick dropped fails')
 ok(any('protocol' in p for p in core.judge(dict(PORTS, text=PORTS['text'].replace('proto tcp ', '')))), 'a protocol dropped fails')
 ok(core.judge(dict(GOOD, text='# ' + GOOD['text'].splitlines()[1])) == [], 'a rule OPNsense commented out is not looked at')
+# Block rules OPNsense could not place, as opnsense/core 26.7.10 writes them where Rule.php no longer takes a
+# table as it is given (the lab's break of its literal table, 2026-12-02): commented out, after the reason.
+SHUT_IN = {'conf': {'type': 'block', 'direction': 'in', 'quick': True, 'ipprotocol': 'inet', 'from': '<t_over>',
+                    'descr': 'X: in'},
+           'text': '#debug:Unable to convert address, see from for details\n'
+                   '# block in quick inet from {"<t_over>"} to {any} label "27" # X: in\n'}
+SHUT_OUT = {'conf': {'type': 'block', 'direction': 'out', 'log': True, 'quick': True, 'ipprotocol': 'inet6',
+                     'to': '<t_over>', 'descr': 'X: out'},
+            'text': '#debug:Unable to convert address, see to for details\n'
+                    '# block out log quick inet6 from {any} to {"<t_over>"} label "04" # X: out\n'}
+OUT = {'conf': dict(SHUT_OUT['conf'], descr='X: out, written'),
+       'text': 'block out log quick inet6 from {any} to {<t_over>} label "05" # X: out, written\n'}
+NO_IF = {'conf': dict(GOOD['conf'], interface='opt9', descr='X: on opt9'),
+         'text': '#debug:Interface opt9 not found\n# block in quick on ##opt9## inet from {<t_over>} to {!(self)} '
+                 'label "a9" # X: on opt9\n'}
+got = core.unplaced([SHUT_IN, SHUT_OUT])
+ok(core.judge(SHUT_IN) == [] and len(got) == 2 and '"block in"' in got[0] and '"block out"' in got[1]
+   and 'Unable to convert address, see from for details' in got[0] and 'X: out' in got[1],
+   'every block rule of a direction written commented out fails, with the reason OPNsense gave')
+got = core.unplaced([SHUT_IN, OUT, dict(SHUT_OUT, conf=dict(SHUT_OUT['conf'], direction='any'))])
+ok(len(got) == 2 and '"block in"' in got[0] and '"block"' in got[1] and 'X: out' in got[1],
+   'directions apart: "any" is its own, an out rule written does not cover it')
+ok(core.unplaced([GOOD, SHUT_IN, OUT, SHUT_OUT]) == [],
+   'a block rule commented out among others of its direction written - the owner\'s - fails nothing')
+ok(core.unplaced([dict(SHUT_IN, conf=dict(SHUT_IN['conf'], direction=''))])[0].startswith('every "block in"'),
+   'no direction given is "in", as OPNsense writes it')
+ok(core.unplaced([dict(SHUT_IN, conf=dict(SHUT_IN['conf'], disabled=True))]) == []
+   and core.unplaced([dict(SHUT_IN, conf=dict(SHUT_IN['conf'], disabled='0'))]) != [],
+   'a rule the plugin gave disabled is not counted, one given disabled "0" - not disabled to PHP - is')
+ok(core.unplaced([NO_IF]) == [] and core.unplaced([dict(NO_IF, conf=dict(NO_IF['conf'], interface='lan,opt9'),
+                                                  text=NO_IF['text'] + SHUT_IN['text'])]) != [],
+   'a line commented out only because its interface is not there is not counted; another line of the rule is')
+ok(core.unplaced([dict(NO_IF, text=NO_IF['text'].replace('#debug:Interface opt9 not found',
+                                                         '#debug:Unable to convert address, see from for details|'
+                                                         'Interface opt9 not found'))]) == [],
+   'nor where OPNsense gives the interface beside another reason: the interface is the owner\'s')
+ok(core.unplaced([dict(SHUT_IN, text='# block in quick inet from {<t_over>} to {any} # X: in\n')])
+   == ['every "block in" rule written commented out, blocking nothing (no reason given): X: in'],
+   'a line commented out without a reason counts, and the reason says so')
+ok(core.unplaced([ON, dict(ON, text='# ' + ON['text'])]) == [], 'pass rules are not counted')
 core._data = {'firewall': {'part': 'a', 'marker': 'X: '}, 'parts': {'a': 'part a'}}
 core.PLUGIN = None
 core.probe = lambda: {'firewall': {'rules': [GOOD, lost], 'error': 'refused', 'stopped': None}}
 r = core.rules_check()
 ok(r['part'] == 'a' and not r['ok'] and 'the hook stopped: refused' in r['reason'] and '<t_over>' in r['reason'],
    'rules-render fails on what the hook caught and on a rule written wrong')
+core.probe = lambda: {'firewall': {'rules': [SHUT_IN, SHUT_OUT], 'error': None, 'stopped': None}}
+r = core.rules_check()
+ok(r['part'] == 'a' and not r['ok'] and '"block in"' in r['reason'] and '"block out"' in r['reason'],
+   'rules-render fails where every block rule was written commented out: the part blocks nothing')
 core.probe = lambda: {'stopped': 'config.inc could not be loaded'}
 ok(not core.rules_check()['ok'], 'rules-render fails where OPNsense\'s files could not be loaded')
 
