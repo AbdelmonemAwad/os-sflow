@@ -15,6 +15,11 @@ os-xgs-npu.
 Plugin Changelog
 ================
 
+1.0.1
+
+* Self-check kit regenerated: a part whose block rules OPNsense wrote all
+  commented out fails its dry run
+
 1.0.0
 
 * Initial release
