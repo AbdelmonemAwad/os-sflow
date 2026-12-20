@@ -17,9 +17,11 @@ Plugin Changelog
 
 1.0.1
 
-* Self-check kit regenerated: a part whose block rules OPNsense wrote all
-  commented out fails its dry run
-* Origin lines made stricter, and the notices with them
+* The self-check also fails a part when OPNsense writes every block rule
+  of one direction commented out - a rule it could not place, which
+  blocks nothing; before, that part stayed on
+* Every source file names where it comes from and carries the project's
+  notice (stricter origin lines)
 
 1.0.0
 
