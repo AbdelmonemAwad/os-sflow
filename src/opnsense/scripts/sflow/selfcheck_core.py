@@ -34,7 +34,8 @@ well, else the reason; a check that stops is failed, the error its reason. The c
                       not all written commented out (unplaced()), and the plugin's own judgement of them
                       (judge_rules() in its selfcheck.py)
   own-files           the plugin's own files the self-check and its hooks need: a warning
-  services            pf on, configd and cron running: a warning
+  services            pf on, configd and cron running: a warning; one not there is looked for again for
+                      SERVICE_WAIT seconds, since an install restarts both
 and the plugin's own (@check in its selfcheck.py).
 
 ONE AT A TIME. The runs of the hooks and of cron take SHARED_LOCK - every plugin's self-check takes it by
@@ -94,6 +95,7 @@ SHARED_WAIT = 1800              # a run that waited this long for SHARED_LOCK lo
 WAIT_LIMIT = 7200               # seconds --wait waits for an update, an install or the boot to end
 POLL = 5
 SETTLE = 10                     # seconds after it ended, for the services it restarted
+SERVICE_WAIT = 60               # seconds configd or cron not running is looked for again: a restart's gap
 SHOWN = 5                       # entries named in a reason, the rest counted
 FUNCTION = re.compile(r'^\s*(?:(?:abstract|final|public|private|protected|static)\s+)*function\s+&?\s*'
                       r'([A-Za-z_][A-Za-z0-9_]*)\s*\(', re.M)
@@ -568,13 +570,9 @@ def own_files():
     return 'not there: %s' % named(missing) if missing else ''
 
 
-def services():
+def daemons():
+    """The reasons configd or cron is not running: [] where both are. pgrep that cannot be run is a reason."""
     reasons = []
-    try:
-        if not re.search(r'^Status: Enabled', run([PFCTL, '-s', 'info'], timeout=30).stdout, re.M):
-            reasons.append('pf is not enabled')
-    except (OSError, subprocess.SubprocessError) as e:
-        reasons.append('pfctl could not be run: %s' % e)
     try:
         if run([PGREP, '-a', '-f', 'configd.py'], timeout=10).returncode != 0:
             reasons.append('configd is not running')
@@ -582,7 +580,26 @@ def services():
         reasons.append('pgrep could not be run')
     if not running('cron'):
         reasons.append('cron is not running')
-    return '; '.join(reasons)
+    return reasons
+
+
+def services():
+    """pf on, configd and cron running. A plugin's install restarts configd and cron, and a look in the gap of
+    a restart finds one not running: on 2026-12-02 os-appcontrol's services failed at its install on an XGS
+    3300 of the lab with nothing wrong, and passed at the next install. So one not there is looked for again
+    every POLL seconds, SERVICE_WAIT at the most, before it is said."""
+    reasons = []
+    try:
+        if not re.search(r'^Status: Enabled', run([PFCTL, '-s', 'info'], timeout=30).stdout, re.M):
+            reasons.append('pf is not enabled')
+    except (OSError, subprocess.SubprocessError) as e:
+        reasons.append('pfctl could not be run: %s' % e)
+    until = time.monotonic() + SERVICE_WAIT
+    missing = daemons()
+    while missing and time.monotonic() < until:
+        time.sleep(POLL)
+        missing = daemons()
+    return '; '.join(reasons + missing)
 
 
 def models():
