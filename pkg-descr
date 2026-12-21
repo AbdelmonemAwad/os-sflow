@@ -17,8 +17,9 @@ Plugin Changelog
 
 1.0.2
 
-* Self-check kit regenerated: configd or cron not found is looked for
-  again for a minute before services fails
+* The self-check looks again, every 5 seconds for a minute at the most,
+  for configd or cron not running before it warns: an install restarts
+  both, and a look in that gap warned with nothing wrong
 
 1.0.1
 
