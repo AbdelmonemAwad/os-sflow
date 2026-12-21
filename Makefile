@@ -10,7 +10,7 @@
 # lines, or presenting such a work without them, infringes the author's copyright.
 #
 PLUGIN_NAME=		sflow
-PLUGIN_VERSION=		1.0.1
+PLUGIN_VERSION=		1.0.2
 PLUGIN_COMMENT=		sFlow v5 interface counters sent to a collector
 PLUGIN_MAINTAINER=	eg2@live.com
 

@@ -15,6 +15,12 @@ os-xgs-npu.
 Plugin Changelog
 ================
 
+1.0.2
+
+* The self-check looks again, every 5 seconds for a minute at the most,
+  for configd or cron not running before it warns: an install restarts
+  both, and a look in that gap warned with nothing wrong
+
 1.0.1
 
 * The self-check also fails a part when OPNsense writes every block rule
