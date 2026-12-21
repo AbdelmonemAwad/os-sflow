@@ -15,6 +15,11 @@ os-xgs-npu.
 Plugin Changelog
 ================
 
+1.0.2
+
+* Self-check kit regenerated: configd or cron not found is looked for
+  again for a minute before services fails
+
 1.0.1
 
 * The self-check also fails a part when OPNsense writes every block rule
