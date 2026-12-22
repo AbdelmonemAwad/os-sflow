@@ -17,8 +17,11 @@ Plugin Changelog
 
 1.0.3
 
-* Self-check kit regenerated: cron looked for by its pid file, not by its
-  name
+* The self-check sees cron stopped while jobs it had started still run:
+  it looks for the process cron's pid file names, the file locked, not
+  for any process of cron's name
+* Comments only: how a release is signed, said in the code's own terms
+  in self-update.py; the updates work as before
 
 1.0.2
 
