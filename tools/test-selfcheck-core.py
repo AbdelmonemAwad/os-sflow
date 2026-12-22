@@ -327,6 +327,23 @@ try:
         return Box().run(argv)
     reason, clock = services(no_pgrep)
     ok(reason == 'pgrep could not be run; cron is not running', 'no pgrep: said')
+
+    asked = []
+
+    def stopped_with_a_job(argv, timeout=60, **kwargs):
+        """cron stopped while a job it started still runs: a process of cron's name is there, so pgrep -x cron
+        answers 0, and the daemon its pid file names is not, the file no longer locked, so pgrep -L -F answers 3
+        (as FreeBSD 15.1 answered on 2026-12-22)."""
+        if argv[0] == core.PGREP and argv[-1] == 'cron':
+            asked.append(list(argv))
+            return subprocess.CompletedProcess(argv, 3 if '-F' in argv else 0, '', '')
+        return Box().run(argv)
+    reason, clock = services(stopped_with_a_job)
+    ok(reason == 'cron is not running' and clock.slept == [core.POLL] * WAITS,
+       'cron stopped with a job of its still running: the job not taken for the daemon, said after SERVICE_WAIT (#1408)')
+    ok(asked and all(x[:2] == [core.PGREP, '-a'] and '-L' in x and x[x.index('-F') + 1] == core.CRON_PID
+                     for x in asked if '-F' in x) and all('-F' in x for x in asked),
+       'cron looked for by its pid file, locked, and with -a, as the hourly look runs under it')
 finally:
     core.run, core.time = real_run, real_time
     importlib.reload(core)

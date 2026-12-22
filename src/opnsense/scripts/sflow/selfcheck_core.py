@@ -84,6 +84,7 @@ PHP_TREES = ('/usr/local/etc/inc', '/usr/local/www', '/usr/local/opnsense/script
 CONFIGCTL = '/usr/local/sbin/configctl'
 PFCTL = '/sbin/pfctl'
 PGREP = '/bin/pgrep'
+CRON_PID = '/var/run/cron.pid'           # cron's pid file, locked while the daemon runs (pidfile(3))
 LOGGER = '/usr/bin/logger'
 PHP = '/usr/local/bin/php'
 PYTHON = '/usr/local/bin/python3'
@@ -196,6 +197,18 @@ def running(*names):
     ancestors unless told, and cron is one of the hourly look's, as configd is of a run by configctl."""
     try:
         return run([PGREP, '-a', '-x'] + list(names), timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def cron_running():
+    """Whether the cron daemon runs: the process its pid file names, the file locked (pgrep -L -F). A job cron
+    started runs under a child of cron's name, "cron: running job", until the job ends, and that child stays
+    after the daemon is stopped. os-xgs-npu's jobs of a minute keep three such children there at almost any
+    moment, so a look by the name alone found cron running while it was stopped (#1408). A pid file that is
+    there but not locked - the daemon gone - makes pgrep answer 3; one that is not there, 2."""
+    try:
+        return run([PGREP, '-a', '-L', '-F', CRON_PID, '-x', 'cron'], timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -578,7 +591,7 @@ def daemons():
             reasons.append('configd is not running')
     except (OSError, subprocess.SubprocessError):
         reasons.append('pgrep could not be run')
-    if not running('cron'):
+    if not cron_running():
         reasons.append('cron is not running')
     return reasons
 
