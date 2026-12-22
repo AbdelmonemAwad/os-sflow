@@ -15,6 +15,14 @@ os-xgs-npu.
 Plugin Changelog
 ================
 
+1.0.3
+
+* The self-check sees cron stopped while jobs it had started still run:
+  it looks for the process cron's pid file names, the file locked, not
+  for any process of cron's name
+* Comments only: how a release is signed, said in the code's own terms
+  in self-update.py; the updates work as before
+
 1.0.2
 
 * The self-check looks again, every 5 seconds for a minute at the most,
