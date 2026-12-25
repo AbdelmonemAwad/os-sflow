@@ -30,19 +30,15 @@
 
 The interfaces' counters sent to up to two collectors as sFlow version 5 counter samples - on an XGS appliance with what the coprocessor forwards itself counted in - every 20 seconds by default.
 
-> ~~**Planned - nothing here runs yet.** This repository was opened on 2026-11-16 to hold
-> sFlow Export as a plugin of its own. No code has been written or moved into it, and there is no
-> release.~~
->
-> ~~**Written, not released (2026-11-20).**~~ **1.0.0, the first release (2026-12-02).** The first part is here: counter samples of each interface,
-> the phase 0 check having shown that the hardware gives counts and not packets. Off by default. ~~It has
-> not run on an appliance yet: what was run is under [What is tested](#what-is-tested).~~
+> **1.0.3, the latest release (2026-12-22); 1.0.0 was the first (2026-12-02).** The first part is here:
+> counter samples of each interface, the phase 0 check having shown that the hardware gives counts and
+> not packets. Off by default. 1.0.1 to 1.0.3 changed the self-check and comment lines, not the agent.
 >
 > **On two appliances (2026-11-22 and 2026-11-29).** It ran on the second XGS 3300 and the XGS 136;
 > what ran there, with its figures, and what has not run yet and why, is under
 > [What is tested](#what-is-tested).
 
-<p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#how-the-traffic-in-hardware-is-counted">How the traffic in hardware is counted</a> &middot; <a href="#what-it-does-not-do">What it does not do</a> &middot; <a href="#not-yet-and-why">Not yet, and why</a> &middot; <a href="#what-is-tested">What is tested</a> &middot; <a href="#installation">Installation</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#where-it-fits">Where it fits</a> &middot; <a href="#licence">Licence</a></p>
+<p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#how-the-traffic-in-hardware-is-counted">How the traffic in hardware is counted</a> &middot; <a href="#what-it-does-not-do">What it does not do</a> &middot; <a href="#not-yet-and-why">Not yet, and why</a> &middot; <a href="#what-is-tested">What is tested</a> &middot; <a href="#installation">Installation</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#where-it-fits">Where it fits</a> &middot; <a href="#self-check">Self-check</a> &middot; <a href="#licence">Licence</a></p>
 
 ## What it does
 
@@ -137,7 +133,6 @@ os-xgs-npu's sources:
 - **a VLAN that is a bridge's member, or one on a lagg or a bridge** - os-xgs-npu makes the coprocessor
   no entry for such a VLAN (its driver's source), so the host carries its traffic and counts it.
 
-~~All of this is read from the sources; none of it is measured yet beyond a port's figures below.~~
 All of this is read from the sources. A front port's samples and a bridge's were measured on the
 second XGS 3300 on 2026-11-22 ([What is tested](#what-is-tested)); a VLAN's and a lagg's in hardware,
 and any of it in hardware on the XGS 136, are not measured yet.
@@ -160,15 +155,13 @@ netstat, before the agent was written:
 
 At each filter reload os-xgs-npu discards every connection in hardware, as the ruleset they were
 authorised under is replaced (its xgs.inc): they cross the host until the coprocessor takes them again.
-The coprocessor's counts this plugin relies on are per port, not per connection, and ~~what the samples
-show across a reload is not measured yet~~ on the second XGS 3300 a reload 3 s into a transfer in
-hardware left the samples within 0.005 % of what the far end received, with no counter going back
-(2026-11-22).
+The coprocessor's counts this plugin relies on are per port, not per connection, and on the second XGS
+3300 a reload 3 s into a transfer in hardware left the samples within 0.005 % of what the far end
+received, with no counter going back (2026-11-22).
 
-~~**Not measured yet:** the agent's own samples against the wire, a bridge's and a VLAN's among them -
-the lab of this phase.~~ The agent's own samples against the wire, a front port's and a bridge's among
-them, were measured on 2026-11-22: [What is tested](#what-is-tested). **Not measured yet:** a VLAN's and
-a lagg's in hardware, and the samples of traffic in hardware on the XGS 136.
+The agent's own samples against the wire, a front port's and a bridge's among them, were measured on
+2026-11-22: [What is tested](#what-is-tested). **Not measured yet:** a VLAN's and a lagg's in hardware,
+and the samples of traffic in hardware on the XGS 136.
 
 ## What it does not do
 
@@ -197,20 +190,15 @@ a lagg's in hardware, and the samples of traffic in hardware on the XGS 136.
 
 - **packet samples from the coprocessor's copies** - its copies of the frames it forwards, which
   os-xgs-npu can give a capture: on the second XGS 3300 in phase 0, a reader not in promiscuous mode got
-  99.4 % and 99.55 % of a UDP stream's frames at 100 and 900 Mbit/s with nothing dropped, and dropped 7,195
-  at 500 Mbit/s; ~~what a reader of every copy costs the host was not measured, nor anything of it on the
-  XGS 136~~. On 2026-11-29, on the same box, a reader of every copy written in Python with nothing but its
-  standard library, not in promiscuous mode, inbound only, keeping 1 frame in 1,000 by count, saw every
-  copy of a 30-second UDP stream of 1,400-byte datagrams with 0 kernel drops at 100, 500 and 900 Mbit/s
-  (8,735, 44,644 and 80,359 frames a second), at 0.7 %, 3.4 % and 5.9 % of one core; the host stayed
-  95.9 % idle or more over its eight cores. Nothing of it has run on the XGS 136 yet (below). The plan's
-  next part; until then, counters only.
-- ~~**the lab** - none of this has run on an appliance yet. The plan's test: a collector in the lab, what
-  it receives against generated traffic, in hardware and through the host, on the second XGS 3300 and
-  the XGS 136, the difference measured and written; with them a bridge, a VLAN and a lagg in hardware,
-  a plain OPNsense, a filter reload in the middle of a transfer, an independent sFlow decoder beside
-  the lab's own, the package, and the removal.~~ **the rest of the lab** - what ran on the two appliances
-  is under [What is tested](#what-is-tested); what has not, and why, at its end.
+  99.4 % and 99.55 % of a UDP stream's frames at 100 and 900 Mbit/s with nothing dropped, and dropped
+  7,195 at 500 Mbit/s. On 2026-11-29, on the same box, a reader of every copy written in Python with
+  nothing but its standard library, not in promiscuous mode, inbound only, keeping 1 frame in 1,000 by
+  count, saw every copy of a 30-second UDP stream of 1,400-byte datagrams with 0 kernel drops at 100, 500
+  and 900 Mbit/s (8,735, 44,644 and 80,359 frames a second), at 0.7 %, 3.4 % and 5.9 % of one core; the
+  host stayed 95.9 % idle or more over its eight cores. Nothing of it has run on the XGS 136 yet (below).
+  The plan's next part; until then, counters only.
+- **the rest of the lab** - what ran on the two appliances is under [What is tested](#what-is-tested);
+  what has not, and why, at its end.
 - **ifOutDiscards** - sent as not available, which the specification allows when it is so in every
   sample: netstat gives drops out only with `-d`, which writes a second `dropped-packets` in the same
   JSON object, and the command the agent runs is phase 0's.
@@ -219,7 +207,8 @@ a lagg's in hardware, and the samples of traffic in hardware on the XGS 136.
 ## What is tested
 
 **On two appliances**, both on OPNsense 26.7.9_1, each time installed as a user would install it - a
-copy of this branch on a box without the plugin, then `install/install.sh` - with a collector on a lab
+copy of the first part's branch ([#1](https://github.com/AbdelmonemAwad/os-sflow/pull/1), which became
+1.0.0) on a box without the plugin, then `install/install.sh` - with a collector on a lab
 PC that writes down every datagram, and the box's own netstat and the far end's counts beside it. Times
 are UTC.
 
@@ -270,14 +259,14 @@ its main of 2026-11-21:
   equal to the lab decoder's, none malformed; it shows `port_name` only as "Unknown (1005)" with its
   length;
 - **the package** - `install.sh` again while on, `make-package.sh`, `pkg add` and `pkg delete`: with the
-  commit before this branch's last, `pkg delete` printed `pkg: unlinkat(usr/local/opnsense/scripts/sflow/):
+  commit before that branch's last, `pkg delete` printed `pkg: unlinkat(usr/local/opnsense/scripts/sflow/):
   No such file or directory`, because post-deinstall removed the package's directories before pkg did;
   the last commit leaves them to pkg, and on it `pkg delete` ran clean, nothing left, the settings kept;
 - **the removal** - `install/uninstall.sh`: nothing of the plugin left, no agent, nothing sent after, the
   settings kept in config.xml.
 
 2026-11-29 15:41-15:59, os-xgs-npu 0.2.0-alpha.1.3: the earlier install taken off by its own
-`uninstall.sh` (nothing left, config.xml not saved), this branch installed again (6 checks), on (10)
+`uninstall.sh` (nothing left, config.xml not saved), that branch installed again (6 checks), on (10)
 and `show` (4) passing, then removed and installed again, off.
 
 **The XGS 136** (vendor version 21), 2026-11-22 05:41-06:04, os-xgs-npu from its main of 2026-11-21:
@@ -304,7 +293,14 @@ and `show` (4) passing, then removed and installed again, off.
   sent, no index moved.
 
 2026-11-30 00:39-00:46, os-xgs-npu 0.2.0-alpha.1.3: the earlier install taken off by its own
-`uninstall.sh` (nothing left), this branch installed again, off.
+`uninstall.sh` (nothing left), that branch installed again, off.
+
+**Each release after the first** was tried before it was published, as its notes say: 1.0.1, installed
+from its pull request on the XGS 136 and the second XGS 3300 on 2026-12-06, the self-check counting 4/4
+before and after on both; 1.0.2's `selfcheck_core.py` in place of the installed one on the second XGS
+3300 on 2026-12-21, the self-check 4/4 before and after; 1.0.3, installed from its pull request on the
+second XGS 3300 on 2026-12-22, with cron stopped while three of its jobs' children ran, cron said not
+running after 61 seconds of looking again, and 4/4 with cron started again.
 
 **Not run on an appliance yet, and why:**
 
@@ -325,8 +321,8 @@ and `show` (4) passing, then removed and installed again, off.
 - **the page in a browser**, in either theme or language - on the boxes the page's data was read through
   `configctl sflow status`, `agent.py show` and the page's controller.
 
-**Away from an appliance**, on 2026-11-20, from this branch - the checks, run under Python 3.14, PHP 8.5
-and node 24:
+**Away from an appliance**, from main (last run in the repository's checks on 2026-12-22, at 8dc3e38) -
+the checks, run under Python 3.14, PHP 8.5 and node 24:
 
 - **the agent** - `tools/test-sflow.py`, 162 checks: the datagrams read back by a decoder written again
   from the specification's XDR - every field of `if_counters` in its place, counters not available all
@@ -361,29 +357,34 @@ and node 24:
   in each state, failing among them, a round's error by its code, the fifth card, the lines under them
   (sent or to send, a bridge's members left out, each interface not sent with its reason), markup in a
   value written as text, Apply;
-- **the installation** - `tools/test-install.py`, 41 checks, in a temporary root: every file laid down
+- **the installation** - `tools/test-install.py`, 42 checks, in a temporary root: every file laid down
   with its mode and taken away, the menu at XGS 71 or under Reporting, nothing copied with a syntax error,
   the install's restart, the rc script starting the agent under daemon(8) as the service, its reload - a
   SIGHUP to the agent, or a start - and believing a pidfile only when its process is the agent's, the
   agent stopped first at a removal, the directories of the package's files left to pkg, nothing done by
-  the old package in an upgrade, every configd action the scripts ask for there;
+  the old package in an upgrade, every configd action the scripts ask for there, a self-check still
+  running stopped by the removal;
 - **the self-update** - `tools/test-self-update.py`, 67 checks, as os-blocklists has it, and a repository
   with no release said as none, not as a failure;
-- **the strings** - `tools/check-strings.py`: each of the 70 strings the GUI shows is in `source.json`;
-  15 have their Arabic in opnsense-arabic already, the other 55 wait for it there;
+- **self-check** - `tools/test-selfcheck-core.py`, 89 checks, the common part os-xgs-npu's kit
+  writes, and `tools/test-selfcheck.py`, 8 checks, this plugin's own: netstat's JSON as FreeBSD 15.1
+  gives it read whole, a field renamed failing with the counter named, no link row or no answer
+  failing, the part in use while on with a collector and not without one, and the agent sending nothing
+  while the export is off and again once it is back on;
+- **the strings** - `tools/check-strings.py`: each of the 72 strings the GUI shows is in `source.json`;
+  all 72 have their Arabic in opnsense-arabic;
 - **the rest** - every installed file removed by the uninstaller (`tools/check-uninstall.sh`), `php -l`,
-  `py_compile` and pyflakes, `sh -n`, XML and JSON, nothing private, no Arabic in the code, the copyright
-  line; and, by hand, the page kit (kit).
+  `py_compile` and pyflakes, `sh -n`, XML and JSON, nothing private, no Arabic in the code, every source
+  file's SPDX, copyright and origin lines, `contract.json` against OPNsense's core, the self-check kit's
+  files as os-xgs-npu's generator writes them; and, by hand, the page kit (kit).
 
-~~Not tested: anything on an appliance (above), the kernel's record and os-xgs-npu's driver's among it -
-the tests give both as fixtures.~~ Away from an appliance the tests give the kernel's interface record
-and os-xgs-npu's driver's count as fixtures; both were read on the appliances above.
+Away from an appliance the tests give the kernel's interface record and os-xgs-npu's driver's count as
+fixtures; both were read on the appliances above.
 
 ## Installation
 
-It is not in the OPNsense plugin repository, so there is no `pkg install os-sflow`. ~~There is no
-release yet.~~ Its releases, each with its package, are under
-[Releases](https://github.com/AbdelmonemAwad/os-sflow/releases).
+It is not in the OPNsense plugin repository, so there is no `pkg install os-sflow`. Its releases, each
+with its package, are under [Releases](https://github.com/AbdelmonemAwad/os-sflow/releases).
 
 **From a checkout** of this repository, on the firewall, as root:
 
@@ -400,18 +401,17 @@ agent that runs is started again on the new code, its sequence numbers from 1.
 `sh install/uninstall.sh` stops the agent and removes its files, its menu entry and what it last did.
 The settings stay in config.xml.
 
-**From a package**, ~~once there is a release~~ attached to each release: `tools/make-package.sh` builds it on a firewall, and
+**From a package**, attached to each release: `tools/make-package.sh` builds it on a firewall, and
 `release.yml` in a FreeBSD virtual machine for each release, as os-blocklists does.
 
 ## Updates
 
 As os-blocklists: taken by hand, to this repository's **releases** - from **XGS: Updates**, its
-*Plugins* tab, where an os-xgs-npu that lists this plugin is installed, or by running
-`/usr/local/opnsense/scripts/sflow/self-update.py` (`check` to ask). A release is installed only as
+*Plugins* tab, where an os-xgs-npu that lists this plugin is installed (0.2.0-alpha.2 or later), or by
+running `/usr/local/opnsense/scripts/sflow/self-update.py` (`check` to ask). A release is installed only as
 signed with the project's release key (`release.json` and its Ed25519 signature, the public key in
-`release-keys/`), only forward, by the `install/install.sh` it carries. No cron entry runs it. ~~Until
-the first release is published,~~ Where no release is published, a check says "no release is published
-yet" (status `none`), not a failure.
+`release-keys/`), only forward, by the `install/install.sh` it carries. No cron entry runs it. Where
+no release is published, a check says "no release is published yet" (status `none`), not a failure.
 
 ## Where it fits
 
