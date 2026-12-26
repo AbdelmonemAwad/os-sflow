@@ -11,7 +11,7 @@
 # lines, or presenting such a work without them, infringes the author's copyright.
 #
 """What the page shows, as one JSON object: whether sFlow is on and the agent running - off, no collector
-(nowhere), stopped, late (no round for three intervals), failing (its last round failed, or no collector
+(nowhere), stopped, held (the self-check has the export switched off), late (no round for three intervals), failing (its last round failed, or no collector
 took it) or sending - what its last round sent and where, which interfaces it sends and which it could not find, and what it depends on -
 whether os-xgs-npu is installed and adds the coprocessor's counts to the interfaces' counters.
 
@@ -29,6 +29,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent                                                             # noqa: E402
+import safemode                                                          # noqa: E402
 import settings                                                          # noqa: E402
 
 # daemon(8)'s pidfile of the agent itself, as rc.d/sflow starts it (-p)
@@ -67,6 +68,12 @@ def load(path):
         return {}
 
 
+def switched(part):
+    """What the page says of a part of the plugin (safemode.py): 'off' while the self-check has it switched off, 'late'
+    while switching it, off or on again, is not done yet; None while it is on."""
+    return 'late' if safemode.late(part) else 'off' if safemode.off(part) else None
+
+
 def report(config=None, path=agent.STATUS, project=settings.PROJECT, alive=running, now=None):
     now = time.time() if now is None else now
     conf = settings.read(config, project)
@@ -93,12 +100,16 @@ def report(config=None, path=agent.STATUS, project=settings.PROJECT, alive=runni
     else:
         interfaces = [{'key': i['key'], 'descr': i['descr'], 'device': i['device'], 'index': None} for i in send]
         missing = [{'key': i['key'], 'descr': i['descr'], 'device': i['device'], 'reason': i['reason']} for i in left]
+    # the agent goes on reading its rounds meanwhile, and hands none of them to a collector (agent.deliver())
+    held = switched('export') if conf['enabled'] and conf['collectors'] else None
     if not conf['enabled']:
         state = 'off'
     elif not conf['collectors']:
         state = 'nowhere'
     elif not up:
         state = 'stopped'
+    elif held:
+        state = 'held'
     elif late:
         state = 'late'
     elif sent and (isinstance(last.get('error'), dict) or (collectors and all(
@@ -109,7 +120,7 @@ def report(config=None, path=agent.STATUS, project=settings.PROJECT, alive=runni
         state = 'sending'
     return {
         'state': state, 'enabled': conf['enabled'], 'read': conf['read'], 'running': up, 'late': bool(late),
-        'interval': conf['interval'], 'chosen': bool(conf['interfaces']), 'fresh': bool(sent),
+        'interval': conf['interval'], 'chosen': bool(conf['interfaces']), 'fresh': bool(sent), 'selfcheck': held,
         'agent': last.get('agent') if fresh else None, 'how': last.get('how') if fresh else None,
         'agent_key': conf['agent'],
         'collectors': collectors, 'refused': conf['refused'],

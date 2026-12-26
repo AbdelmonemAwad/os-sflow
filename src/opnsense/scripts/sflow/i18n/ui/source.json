@@ -38,6 +38,7 @@
  "Sent, each under the index a collector shows it by:",
  "Settings",
  "Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switched off until a later check passes: %2$s. The rest of %1$s works.",
+ "Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switching this off, or on again, is not done yet and is tried every hour: %2$s. The system log says why.",
  "The interfaces whose counters are sent, each under its index, which the collector shows it by and this page lists. None chosen: every assigned interface, VLANs among them. os-xgs-npu's own links - the management link to the coprocessor and its inspector's port - are never sent.",
  "The same collector is there twice.",
  "To send:",
@@ -65,10 +66,12 @@
  "not counted",
  "not on this firewall",
  "not running",
+ "not yet switched off, or on again, by the self-check: something it relies on in OPNsense changed. It is tried every hour, and at the next boot or update; until then it may be as it was.",
  "nothing is sent",
  "off",
  "os-xgs-npu's own link, never sent",
  "sFlow",
  "sFlow agent",
- "sending"
+ "sending",
+ "switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes: every hour, and at the next boot or update."
 ]

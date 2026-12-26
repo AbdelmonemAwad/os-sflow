@@ -1114,6 +1114,20 @@ kept_as(collectors=[dict(c, error='EHOSTUNREACH: No route to host', error_at=goo
 check('the page: a collector\'s error from an earlier round only - sending', page()['state'], 'sending')
 kept_as()
 check('the page: off, and on with no collector', (page(enabled='0')['state'], page(collectors='')['state']), ('off', 'nowhere'))
+held = os.path.join(work, 'selfcheck.json')
+was, os.environ['SELFCHECK_RECORD'] = os.environ.get('SELFCHECK_RECORD', ''), held
+on = {'collectors': one.text}
+for how, record in (('off', {'off': {'export': {'since': 1}}}), ('late', {'off': {}, 'due': {'export': 1}})):
+    with open(held, 'w', encoding='utf-8') as handle:
+        json.dump(record, handle)
+    check('the page: the export %s by the self-check - not said as sending, whatever its last round did' % (
+          'switched off' if how == 'off' else 'not yet switched on again'), [page(**on)[k] for k in ('state', 'selfcheck')],
+          ['held', how])
+check('the page: ... the agent not running said first, and nothing where it is off or has no collector',
+      ([page(alive=False, **on)[k] for k in ('state', 'selfcheck')], page(enabled='0')['selfcheck'],
+       page(collectors='')['selfcheck']), (['stopped', 'late'], None, None))
+os.environ['SELFCHECK_RECORD'] = was
+check('the page: ... and sending again once it is on', [page(**on)[k] for k in ('state', 'selfcheck')], ['sending', None])
 check('the page: a refused collector said', page(collectors='0.0.0.0,%s' % one.text)['refused'], ['0.0.0.0'])
 check('the page: the status file unreadable or not there is no failure',
       status.report(box.config, path=os.path.join(work, 'nothing.json'), project=PROJECT, alive=lambda: True,

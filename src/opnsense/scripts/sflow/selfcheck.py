@@ -21,7 +21,8 @@ drawing what never happened. Off, the agent sends nothing; it goes on reading, a
 
 ITS CHECKS, beside the common ones:
   counters-read   netstat's JSON read as the agent reads it: link rows found, each with every counter the
-                  samples carry
+                  samples carry. One that did not end in time, or that the firewall is short of memory for, says
+                  nothing of its fields: no answer, and nothing is switched
 
 Never fails its caller: prints one JSON object and exits 0 (selfcheck_core.main()).
 """
@@ -30,17 +31,21 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import selfcheck_core as core                                            # noqa: E402
-import counters                                                          # noqa: E402
-import settings                                                          # noqa: E402
+
+counters = core.own('counters')
+settings = core.own('settings')
 
 COUNTERS = ('in_packets', 'in_bytes', 'in_errors', 'in_drops', 'out_packets', 'out_bytes', 'out_errors')
 
 
 @core.check('counters-read', 'export')
 def counters_read():
+    ran = core.look(counters.NETSTAT, timeout=60)
+    if ran.returncode:
+        return 'netstat\'s counters not read: netstat %s' % core.ended(ran)
     try:
-        rows = counters.parse_netstat(counters.run(counters.NETSTAT))
-    except (counters.ReadError, ValueError) as e:
+        rows = counters.parse_netstat(ran.stdout)
+    except ValueError as e:
         return 'netstat\'s counters not read: %s' % e
     if not rows:
         return 'no link row in netstat\'s JSON'
@@ -50,6 +55,8 @@ def counters_read():
 
 def in_use():
     conf = settings.read()
+    if not conf.get('read'):
+        raise core.Unlooked('OPNsense\'s configuration cannot be read')
     return {'export': bool(conf.get('enabled') and conf.get('collectors'))}
 
 

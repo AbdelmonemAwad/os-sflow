@@ -12,6 +12,9 @@ nothing else - no import of the plugin's own, so every script can import it. Wri
 tools/selfcheck/generate.py from selfcheck.json.
 
     off('<part>')   the record of that part switched off - {'since', 'checks', 'opnsense'} - or None
+    held('<part>')  whether what the part puts in place is not there: it is off, or it is on again and the
+                    switch is still due
+    late('<part>')  whether switching it off, or on again, is not done yet: what it puts in place may be there or not
     since()         when RECORD last changed (its mtime), or None: a watcher that runs for a while reads it
                     again when it changes
 
@@ -48,6 +51,20 @@ def off(part, where=None):
     if isinstance(parts, dict) and isinstance(parts.get(part), dict):
         return parts[part]
     return None
+
+
+def held(part, where=None):
+    """Whether what a part puts in place is not there: the self-check switched it off, or on again with a step of
+    that still to be done. For code that goes by what is in place, as one that cuts what the part's rules block, and
+    for a page, with late() beside it. What switch() runs goes by off(): the switch is due until it has ended."""
+    return off(part, where) is not None or late(part, where)
+
+
+def late(part, where=None):
+    """Whether switching a part off, or on again, is still to be done: under way now, or failed and tried every hour.
+    For a page, which then does not say that the part is off."""
+    due = record(where).get('due')
+    return isinstance(due, dict) and part in due
 
 
 def since(where=None):

@@ -28,6 +28,8 @@ check run on an appliance from a checkout reads the Arabic the page is shown in,
 import gettext
 import os
 import re
+import time
+import urllib.error
 import urllib.request
 
 ARABIC_PO = os.environ.get('ARABIC_PO', '')
@@ -35,6 +37,20 @@ ARABIC_PO = os.environ.get('ARABIC_PO', '')
 ARABIC_MO = ('/usr/local/share/opnsense-arabic/OPNsense.mo',
              '/usr/local/share/locale/ar_SA/LC_MESSAGES/OPNsense.mo')
 ARABIC_URL = 'https://raw.githubusercontent.com/AbdelmonemAwad/opnsense-arabic/main/ar_SA.po'
+BUSY = (429, 500, 502, 503, 504)         # what a server busy for a moment answers
+WAITS = (5, 20, 60)                      # seconds before it is asked again
+
+
+def fetched(url):
+    """The text at url, asked for again where the server says it is busy. With no network it fails at once."""
+    for wait in WAITS + (None,):
+        try:
+            with urllib.request.urlopen(url, timeout=20) as response:
+                return response.read().decode('utf-8')
+        except urllib.error.HTTPError as exc:
+            if wait is None or exc.code not in BUSY:
+                raise
+        time.sleep(wait)
 
 
 def installed():
@@ -60,8 +76,7 @@ def catalogue():
         found = installed()
         if found is not None:
             return found
-        with urllib.request.urlopen(ARABIC_URL, timeout=20) as response:
-            text = response.read().decode('utf-8')
+        text = fetched(ARABIC_URL)
     entries, cur, key = {}, {}, None
 
     def flush():

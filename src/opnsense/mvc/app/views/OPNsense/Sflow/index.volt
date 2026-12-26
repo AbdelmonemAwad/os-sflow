@@ -70,11 +70,20 @@
         }
         /* KIT-JS-END */
 
+        /* a part the self-check has switched off (selfcheck.py), or whose switch is not done yet: said above the tabs,
+           whichever is open */
+        function say_held(target, part, how) {
+            $(target).text(!how ? '' : plain(part) + ': ' + plain(how === 'late' ?
+                "{{ lang._('not yet switched off, or on again, by the self-check: something it relies on in OPNsense changed. It is tried every hour, and at the next boot or update; until then it may be as it was.') }}" :
+                "{{ lang._('switched off by the self-check: something it relies on in OPNsense changed. It is switched on again when a later check passes: every hour, and at the next boot or update.') }}")).toggle(!!how);
+        }
+
         /* the agent's card, by status.py's state: [class, value, sub-line] */
         const states = {
             'off': ['', "{{ lang._('off') }}", "{{ lang._('nothing is sent') }}"],
             'nowhere': ['warn', "{{ lang._('no collector') }}", "{{ lang._('nothing is sent') }}"],
             'stopped': ['bad', "{{ lang._('not running') }}", "{{ lang._('Apply in Settings starts it') }}"],
+            'held': ['warn', "{{ lang._('off') }}", "{{ lang._('nothing is sent') }}"],
             'late': ['warn', "{{ lang._('late') }}", "{{ lang._('no round for three intervals') }}"],
             'failing': ['bad', "{{ lang._('failing') }}", "{{ lang._('no collector took the last round') }}"],
             'sending': ['ok', "{{ lang._('sending') }}", '']
@@ -139,6 +148,7 @@
          */
         function draw(data) {
             const $cards = $('#sf-cards').empty();
+            say_held('#sf-held', "{{ lang._('Export to the collectors') }}", data && data.selfcheck);
             if (!data || !data.state || data.state === 'unreadable') {
                 $cards.append(card('bad', 'fa-square-rss', "{{ lang._('sFlow') }}", "{{ lang._('Its status could not be read.') }}",
                     data && data.error ? data.error.message : ''));
@@ -182,7 +192,7 @@
             $('#sf-xgs').toggle(!!data.xgs && data.count_ports !== false);
             $('#sf-alone').toggle(!data.xgs);
             /* sent by the agent's last round, under their index; else what Settings would send */
-            line('#sf-sent', data.fresh ? "{{ lang._('Sent, each under the index a collector shows it by:') }}" :
+            line('#sf-sent', data.fresh && data.state !== 'held' ? "{{ lang._('Sent, each under the index a collector shows it by:') }}" :
                 "{{ lang._('To send:') }}", data.enabled ? $.map(data.interfaces || [], named) : []);
             /* a bridge's members whose share of the traffic in hardware is not in its samples (hardware.py) */
             line('#sf-bridges', "{{ lang._('Bridge members whose traffic in hardware is not in their bridge\'s samples, as each carries a VLAN the coprocessor counts with it:') }}",
@@ -252,6 +262,7 @@
     <div id="sf-errors" class="text-warning" style="display: none;"></div>
 </div>
 
+<div id="sf-held" class="alert alert-warning" role="alert" style="display: none; margin: 0 0 10px;"></div>
 <ul class="nav nav-tabs" data-tabs="tabs" id="maintabs">
     <li class="active"><a data-toggle="tab" href="#settings">{{ lang._('Settings') }}</a></li>
 </ul>

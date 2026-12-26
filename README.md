@@ -324,7 +324,7 @@ running after 61 seconds of looking again, and 4/4 with cron started again.
 **Away from an appliance**, from main (last run in the repository's checks on 2026-12-22, at 8dc3e38) -
 the checks, run under Python 3.14, PHP 8.5 and node 24:
 
-- **the agent** - `tools/test-sflow.py`, 162 checks: the datagrams read back by a decoder written again
+- **the agent** - `tools/test-sflow.py`, 166 checks: the datagrams read back by a decoder written again
   from the specification's XDR - every field of `if_counters` in its place, counters not available all
   ones, values unknown 0, the address union, `port_name` beside it, 30 samples in three datagrams of at
   most 1,400 bytes and FreeBSD's longest names nine to a datagram, sequence numbers going round past
@@ -347,16 +347,16 @@ the checks, run under Python 3.14, PHP 8.5 and node 24:
   status file; the loop's rounds, the first wait's random length, its stop within a second, Settings'
   Apply (SIGHUP) in a wait, config.xml read again and the sequences going on, a round that fails; one
   agent at a time, the service's waiting for one from a shell; the page's status, failing among its
-  states; the command lines;
+  states, and never "sending" while the self-check has the export switched off; the command lines;
 - **the model** - `tools/test-model.php`, 85 checks: the same collectors as the agent reads them, two at
   most, one it cannot send to, a port IPPortField takes and the agent cannot read, the same one twice,
   one while on; the model's XML in step with the agent's defaults, bounds and patterns;
 - **the page's API** - `tools/test-mvc.php`, 10 checks: the status, Apply's order on (reload) and off,
   Settings, the configd actions;
-- **the page's script** - `tools/test-page.js`, 35 checks, under node with a stand-in jQuery: the cards
+- **the page's script** - `tools/test-page.js`, 39 checks, under node with a stand-in jQuery: the cards
   in each state, failing among them, a round's error by its code, the fifth card, the lines under them
   (sent or to send, a bridge's members left out, each interface not sent with its reason), markup in a
-  value written as text, Apply;
+  value written as text, the self-check's line above the tabs, Apply;
 - **the installation** - `tools/test-install.py`, 42 checks, in a temporary root: every file laid down
   with its mode and taken away, the menu at XGS 71 or under Reporting, nothing copied with a syntax error,
   the install's restart, the rc script starting the agent under daemon(8) as the service, its reload - a
@@ -366,13 +366,13 @@ the checks, run under Python 3.14, PHP 8.5 and node 24:
   running stopped by the removal;
 - **the self-update** - `tools/test-self-update.py`, 67 checks, as os-blocklists has it, and a repository
   with no release said as none, not as a failure;
-- **self-check** - `tools/test-selfcheck-core.py`, 89 checks, the common part os-xgs-npu's kit
-  writes, and `tools/test-selfcheck.py`, 8 checks, this plugin's own: netstat's JSON as FreeBSD 15.1
-  gives it read whole, a field renamed failing with the counter named, no link row or no answer
-  failing, the part in use while on with a collector and not without one, and the agent sending nothing
+- **self-check** - `tools/test-selfcheck-core.py`, 262 checks, the common part os-xgs-npu's kit
+  writes, and `tools/test-selfcheck.py`, 14 checks, this plugin's own: netstat's JSON as FreeBSD 15.1
+  gives it read whole, a field renamed failing with the counter named, no link row or an error of
+  netstat's failing, one that did not end in time or was not started no answer, the part in use while on with a collector and not without one, and the agent sending nothing
   while the export is off and again once it is back on;
-- **the strings** - `tools/check-strings.py`: each of the 72 strings the GUI shows is in `source.json`;
-  all 72 have their Arabic in opnsense-arabic;
+- **the strings** - `tools/check-strings.py`: each of the 75 strings the GUI shows is in `source.json`;
+  all 75 have their Arabic in opnsense-arabic;
 - **the rest** - every installed file removed by the uninstaller (`tools/check-uninstall.sh`), `php -l`,
   `py_compile` and pyflakes, `sh -n`, XML and JSON, nothing private, no Arabic in the code, every source
   file's SPDX, copyright and origin lines, `contract.json` against OPNsense's core, the self-check kit's
@@ -425,18 +425,23 @@ At boot, after every update of OPNsense and after every install or update of the
 what it relies on in OPNsense as it is on this firewall now: the files, classes, methods, configd actions and
 templates its `contract.json` names, and what its own checks read (`configctl sflow selfcheck` runs it by
 hand). Where something of a part no longer holds, that part alone is switched off - the rest of the plugin
-and the traffic go on - and OPNsense's status, the bell in its header, names it until a later check passes
-again: within the hour, at the next boot or after the next update. Each part switched off is an error line in
-the system log under `sflow`, which os-xgs-npu's problem reporter sends, keeps or leaves as its owner chose.
+and the traffic go on - and OPNsense's status, the bell in its header, names it, where it is in use, until a
+later check passes again: within the hour, at the next boot or after the next update. Each part in use that is
+switched off is an error line in the system log under `sflow`, which os-xgs-npu's problem reporter sends,
+keeps or leaves as its owner chose.
 
 | Part | Switched off | What it looks at |
 |---|---|---|
-| Export to the collectors | Nothing is sent to the collectors: their graphs stop rather than draw counters read wrongly. The agent goes on reading, and the page shows what it reads. | FreeBSD's netstat answering in the JSON the agent reads its counters from, each link row with its counters. |
+| Export to the collectors | Nothing is sent to the collectors: their graphs stop rather than draw counters read wrongly. The agent goes on reading; the page shows what it reads, and says above its tabs that nothing is sent. | FreeBSD's netstat answering in the JSON the agent reads its counters from, each link row with its counters. |
+
+What cannot be looked at for a while - a library of PHP's or Python's left out in the middle of an
+update, the firewall short of memory or room - is no failure: every part stays as it is, on or off,
+a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
+with the library still left out, has failed.
 
 The self-checks of all the plugins installed look one after another, never all at once. The record of the
-last one is `/var/db/os-sflow/selfcheck.json`. It cannot see what no file and no command shows - how OPNsense
-behaves with real traffic - which os-xgs-npu's behaviour tests look at on a lab appliance before a release
-reaches anyone.
+last one is `/var/db/os-sflow/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
+behaves with real traffic.
 
 <!-- selfcheck: end -->
 

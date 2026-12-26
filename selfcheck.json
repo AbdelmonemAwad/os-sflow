@@ -10,7 +10,7 @@
   "export": {
    "name": "the export to the collectors",
    "label": "Export to the collectors",
-   "off": "Nothing is sent to the collectors: their graphs stop rather than draw counters read wrongly. The agent goes on reading, and the page shows what it reads.",
+   "off": "Nothing is sent to the collectors: their graphs stop rather than draw counters read wrongly. The agent goes on reading; the page shows what it reads, and says above its tabs that nothing is sent.",
    "looks": "FreeBSD's netstat answering in the JSON the agent reads its counters from, each link row with its counters."
   }
  },
