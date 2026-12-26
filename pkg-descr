@@ -17,8 +17,17 @@ Plugin Changelog
 
 1.0.4
 
-* Self-check: no answer switches nothing off; the page says when the
-  export is off
+* A netstat that did not end in time switches nothing off. One that ends
+  with an error of its own, or is not there, still does
+* The page says above its tabs that the self-check switched the export
+  off, and when it comes back, and no longer "sending" meanwhile
+* The self-check: what it cannot look at for a while switches nothing
+  off any more, as a library away in the middle of an update, a program
+  that did not end in time or no free memory; after three hours of that
+  it has failed
+* The self-check: after an update of OPNsense it looks once before the
+  reboot, and again when the update is over; two plugins looking in the
+  same minute no longer take each other for an update
 
 1.0.3
 
