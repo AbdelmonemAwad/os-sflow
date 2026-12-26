@@ -15,6 +15,11 @@ os-xgs-npu.
 Plugin Changelog
 ================
 
+1.0.4
+
+* Self-check: no answer switches nothing off; the page says when the
+  export is off
+
 1.0.3
 
 * The self-check sees cron stopped while jobs it had started still run:
