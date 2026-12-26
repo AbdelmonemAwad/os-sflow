@@ -11,15 +11,15 @@
  * BSD-2-Clause licence text, as the licence's first condition requires. Removing, shortening or
  * rewording these lines, or presenting such a work without them, infringes the author's copyright.
  *
- * sFlow's safe mode in OPNsense's own status, the bell in its header, where OPNsense says what needs the
- * owner's eye. OPNsense 26.7's SystemStatus takes every class of this folder that extends AbstractStatus, by
- * its file name. Written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json.
+ * What sFlow's self-check found, in OPNsense's own status, the bell in its header, where
+ * OPNsense says what needs the owner's eye. OPNsense 26.7's SystemStatus takes every class of this folder that
+ * extends AbstractStatus, by its file name. Written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json.
  *
- * It reads the self-check's record (scripts/sflow/selfcheck.py, /var/db/os-sflow/selfcheck.json) and runs nothing. Where
- * a part is switched off, a warning names it and links to the plugin's page. It has no X (persistent): the
- * part comes back on by itself when a later check passes, and closing the warning would not bring it back. A
- * part whose feature is not turned on - the record's "in_use" false - is left out: nothing of the owner's
- * stops for it.
+ * It reads the self-check's record (scripts/sflow/selfcheck.py, /var/db/os-sflow/selfcheck.json)
+ * and runs nothing. A part is named while it is switched off, and in words of their own where
+ * switching it off, or on again, was not done yet (the record's "due"): what it does may go on, or not.
+ * It has no X (persistent): it goes by itself when a later check passes, and closing it would switch nothing on. A
+ * part whose feature is not turned on - the record's "in_use" false - is left out: nothing of the owner's stops for it.
  */
 
 namespace OPNsense\System\Status;
@@ -44,32 +44,51 @@ class SflowSelfCheckStatus extends AbstractStatus
             return;
         }
         $record = json_decode((string)@file_get_contents($path), true);
-        $off = is_array($record) && is_array($record['off'] ?? null) ? $record['off'] : [];
-        $names = [
-            'export' => gettext('Export to the collectors'),
+        $of = function ($key) use ($record) {
+            return is_array($record) && is_array($record[$key] ?? null) ? $record[$key] : [];
+        };
+        $late = [];
+        foreach ($of('due') as $part => $since) {
+            $late[$part] = $of('off')[$part] ?? ['since' => $since, 'in_use' => $record['in_use'][$part] ?? true];
+        }
+        $found = [
+            'off' => array_diff_key($of('off'), $late),
+            'late' => $late,
+            'failing' => $of('failing') + $late,
         ];
-        $parts = [];
+        /* what is said of each, and the parts it is said of */
+        $kinds = [
+            'off' => [gettext('Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switched off until a later check passes: %2$s. The rest of %1$s works.'), [
+                'export' => gettext('Export to the collectors'),
+            ]],
+            'late' => [gettext('Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switching this off, or on again, is not done yet and is tried every hour: %2$s. The system log says why.'), [
+                'export' => gettext('Export to the collectors'),
+            ]],
+        ];
+        $said = [];
         $since = null;
-        foreach ($names as $part => $name) {
-            if (!is_array($off[$part] ?? null) || ($off[$part]['in_use'] ?? true) === false) {
-                continue;
+        foreach ($kinds as $key => [$message, $names]) {
+            $parts = [];
+            foreach ($names as $part => $name) {
+                $about = $found[$key][$part] ?? null;
+                if (!is_array($about) || ($about['in_use'] ?? true) === false) {
+                    continue;
+                }
+                $parts[] = $name;
+                $at = (int)($about['since'] ?? 0);
+                if ($at > 0 && ($since === null || $at < $since)) {
+                    $since = $at;
+                }
             }
-            $parts[] = $name;
-            $at = (int)($off[$part]['since'] ?? 0);
-            if ($at > 0 && ($since === null || $at < $since)) {
-                $since = $at;
+            if (!empty($parts)) {
+                $said[] = sprintf($message, gettext('sFlow'), implode(', ', $parts));
             }
         }
-        if (empty($parts)) {
+        if (empty($said)) {
             return;
         }
-        $title = gettext('sFlow');
         $this->internalStatus = SystemStatusCode::WARNING;
         $this->internalTimestamp = $since;
-        $this->internalMessage = sprintf(
-            gettext('Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switched off until a later check passes: %2$s. The rest of %1$s works.'),
-            $title,
-            implode(', ', $parts)
-        );
+        $this->internalMessage = implode(' ', $said);
     }
 }

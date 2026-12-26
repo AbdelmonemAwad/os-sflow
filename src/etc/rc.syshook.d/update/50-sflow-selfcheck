@@ -15,9 +15,10 @@
 #
 # The level is "update": OPNsense's core package runs `rc.syshook update` at the end of its +POST_INSTALL,
 # at every install or update of it - every OPNsense update, minor ones too, whatever started it. It runs
-# inside pkg's transaction, and the firmware run goes on after it, so the check is started detached and
-# waits (--wait) until pkg has ended. A reboot before it ends the wait, and the boot's check looks instead.
-# Nothing here can fail or hold up the update.
+# inside pkg's transaction, and the firmware run goes on after it, to base and kernel where they have an
+# update, so the check is started detached and waits (--wait) for pkg to end. Then it looks at what the packages
+# alone decide: what they broke is off before a reboot, whose first filter load would run it. The whole look
+# follows once the rest of that run has ended, or is the boot's. Nothing here can fail or hold up the update.
 
 S=/usr/local/opnsense/scripts/sflow/selfcheck.py
 [ -x "${S}" ] || exit 0

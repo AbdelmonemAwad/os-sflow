@@ -12,8 +12,9 @@
 stand-ins and no FreeBSD; the common part is tools/test-selfcheck-core.py's.
 
   - counters-read on netstat's JSON as FreeBSD 15.1 gives it (tools/fixtures/netstat-15.1.json) passes; a field
-    renamed, no link row, or netstat not answering fails;
-  - in use while on with a collector;
+    renamed, no link row, a netstat that ends with an error or is not there fails; one that did not end in time, was
+    ended by a signal or not started for want of a library has no answer;
+  - in use while on with a collector, and not told where the configuration cannot be read;
   - the agent's deliver() sends nothing while the export is off, and sends when it is back.
 
     python3 tools/test-selfcheck.py
@@ -21,6 +22,7 @@ stand-ins and no FreeBSD; the common part is tools/test-selfcheck-core.py's.
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -29,6 +31,7 @@ sys.path.insert(0, os.path.join(ROOT, 'src', 'opnsense', 'scripts', 'sflow'))
 import agent                                                             # noqa: E402
 import counters                                                          # noqa: E402
 import selfcheck                                                         # noqa: E402
+import selfcheck_core as core                                            # noqa: E402
 import settings                                                          # noqa: E402
 
 FAILED = []
@@ -42,29 +45,57 @@ def ok(cond, what):
 
 
 TEXT = open(os.path.join(ROOT, 'tools', 'fixtures', 'netstat-15.1.json'), encoding='utf-8').read()
-answer = {'text': TEXT}
+answer = {'text': TEXT, 'status': 0, 'stderr': '', 'error': None}
 
 
-def run(argv, timeout=None):
-    if answer['text'] is None:
-        raise counters.ReadError('netstat ended 1')
-    return answer['text']
+def run(argv, timeout=60, **kw):
+    assert argv == counters.NETSTAT, argv
+    if answer['error']:
+        raise answer['error']
+    return subprocess.CompletedProcess(argv, answer['status'], answer['text'], answer['stderr'])
 
 
-counters.run = run
+def looked():
+    try:
+        return selfcheck.counters_read()
+    except core.Unlooked as e:
+        return ('no answer', str(e))
+
+
+core.run = run
 ok(selfcheck.counters_read() == '', 'netstat\'s JSON as FreeBSD 15.1 gives it: every counter read')
 answer['text'] = TEXT.replace('"received-errors"', '"input-errors"')
 ok('received' not in selfcheck.counters_read() and 'in_errors' in selfcheck.counters_read(), 'a field renamed fails, naming the counter')
 answer['text'] = json.dumps({'statistics': {'interface': []}})
 ok('no link row' in selfcheck.counters_read(), 'no link row fails')
-answer['text'] = None
-ok('not read' in selfcheck.counters_read(), 'netstat not answering fails')
+answer['text'] = '{"statistics": {'
+ok('not read' in looked(), 'an answer cut short with a status of 0 fails')
+answer.update(text='', status=1, stderr='netstat: illegal option')
+ok('ended with status 1: netstat: illegal option' in looked(), 'netstat refusing what it is asked fails')
+answer.update(stderr='ld-elf.so.1: Shared object "libxo.so.0" not found, required by "netstat"')
+ok(looked()[0] == 'no answer', 'netstat not started, a library of its own away: no answer')
+answer.update(status=-9, stderr='')
+ok(looked()[0] == 'no answer', 'netstat ended by the kernel: no answer')
+answer['error'] = subprocess.TimeoutExpired(counters.NETSTAT, 60)
+ok(looked()[0] == 'no answer', 'netstat not ended in time: no answer')
+answer['error'] = FileNotFoundError(2, 'No such file or directory', counters.NETSTAT[0])
+try:
+    said = looked()
+except FileNotFoundError as e:
+    said = e
+ok(isinstance(said, FileNotFoundError) and not core.shortage(said), 'netstat not there: a failure')
 
-conf = {'enabled': True, 'collectors': [{'text': '192.0.2.9:6343'}]}
+conf = {'read': True, 'enabled': True, 'collectors': [{'text': '192.0.2.9:6343'}]}
 settings.read = lambda path=None, project=None: dict(conf)
 ok(selfcheck.in_use() == {'export': True}, 'in use while on with a collector')
 conf['collectors'] = []
 ok(selfcheck.in_use() == {'export': False}, 'not without one')
+conf['read'] = False
+try:
+    said = selfcheck.in_use()
+except core.Unlooked as e:
+    said = str(e)
+ok('cannot be read' in said, 'the configuration not read: not told, and not taken for off')
 
 sent = []
 

@@ -406,6 +406,23 @@ status(Object.assign({}, base, {state: 'nowhere', collectors: [], refused: ['0.0
 check('on with no collector: the agent amber; the collector left out said', [cards()[0].cls, cards()[0].value,
     shown('sf-refused')], ['warn', 'no collector', 'Left out of Collectors, as the agent cannot send to them: 0.0.0.0.']);
 
+/* the self-check: the export switched off, or on again and not done yet - said above the tabs, and nowhere as sending */
+const HELD = {
+    off: 'Export to the collectors: switched off by the self-check: something it relies on in OPNsense changed. It is ' +
+        'switched on again when a later check passes: every hour, and at the next boot or update.',
+    late: 'Export to the collectors: not yet switched off, or on again, by the self-check: something it relies on in OPNsense ' +
+        'changed. It is tried every hour, and at the next boot or update; until then it may be as it was.'
+};
+Object.keys(HELD).forEach(function (how) {
+    status(Object.assign({}, base, {state: 'held', selfcheck: how}));
+    check('the export ' + how + ' by the self-check: said above the tabs, the agent amber and not sending, the interfaces not said as sent',
+        [shown('sf-held'), cards()[0].cls, cards()[0].value, cards()[0].sub, shown('sf-sent')],
+        [HELD[how], 'warn', 'off', 'nothing is sent', 'To send: WAN oxp0 8, LAN oxp1 9.']);
+});
+status(base);
+check('on again: nothing of it said', [shown('sf-held'), cards()[0].value], [null, 'sending']);
+check('the line lies above the tabs', volt.indexOf('id="sf-held"') > 0 && volt.indexOf('id="sf-held"') < volt.indexOf('id="maintabs"'), true);
+
 /* a bridge: its members' share of the traffic in hardware in its samples, but not of a member with a VLAN on it */
 status(Object.assign({}, base, {interfaces: [{key: 'wan', descr: 'WAN', device: 'oxp0', index: 8},
     {key: 'lan', descr: 'LANBRIDGE', device: 'bridge0', index: 30, hardware: {state: 'added', ports: ['oxp1', 'oxp2'], left: ['oxp3']}},
@@ -468,7 +485,7 @@ check('the read 3 s after Apply: the status', asked, [['GET', STATUS, {}]]);
 /* the markup and the script in step: every element the script reaches is on the page - the Apply button
    and its spinner are base_form's, made from apply_btn_id and the form's id */
 const ids = Array.from(new Set((script.match(/\$\('#([\w-]+)'\)/g) || []).map(m => m.slice(4, -2))
-    .concat(['sf-xgs', 'sf-alone', 'sf-sent', 'sf-bridges', 'sf-missing', 'sf-refused', 'sf-errors'])));
+    .concat(['sf-held', 'sf-xgs', 'sf-alone', 'sf-sent', 'sf-bridges', 'sf-missing', 'sf-refused', 'sf-errors'])));
 check('every element the script reaches is in the markup, or is base_form\'s Apply',
     ids.filter(id => volt.indexOf('id="' + id + '"') < 0), ['applyAct', 'frm_general_progress']);
 check('base_form given that Apply and that form', volt.indexOf("'id': 'frm_general', 'apply_btn_id': 'applyAct'") > 0, true);
