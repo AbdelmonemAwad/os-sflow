@@ -15,6 +15,10 @@ os-xgs-npu.
 Plugin Changelog
 ================
 
+1.0.5
+
+* A collector out of reach is a warning, and all it missed is counted
+
 1.0.4
 
 * A netstat that did not end in time switches nothing off. One that ends
