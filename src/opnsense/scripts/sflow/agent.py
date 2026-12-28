@@ -11,9 +11,8 @@
 # lines, or presenting such a work without them, infringes the author's copyright.
 #
 """The sFlow agent: every interval, each chosen interface's counters as one sFlow version 5 counter
-sample (if_counters), in datagrams sent over UDP to each collector. Counter samples only (settled
-point 1): no packet is sampled and nothing is captured, so no port is put in promiscuous mode (settled
-point 9).
+sample (if_counters), in datagrams sent over UDP to each collector. Counter samples only:
+no packet is sampled and nothing is captured, so no port is put in promiscuous mode.
 
     agent.py run [--service]    the agent: a round at once, then one each interval, until SIGTERM;
                                 --service as rc.d/sflow starts it under daemon(8). SIGHUP (Settings'
@@ -42,7 +41,10 @@ status and the kind of interface come from ifconfig.
 It never ends on its own: a round that fails is said in the status and the system log, once while it
 lasts and again each hour, and the next round comes all the same. The status says it by a fixed code -
 config, counters, netstat, round - which the page shows in its language, with the program's own words
-after it (detail), and in English (message). One agent runs at a time: `run`
+after it (detail), and in English (message). A collector the network does not reach now (AWAY) is said the
+same way, as a warning: the way to it is down, not the agent. Nothing is sent to it later: the counters are
+totals, so its next sample holds what went by meanwhile, and the datagrams' numbers go on, so the gap
+in them says how many it missed. One agent runs at a time: `run`
 holds /var/db/os-sflow/agent.lock, so a collector gets one stream of sequence numbers from this
 firewall; a second one started by hand ends at once, and the service's, started while one from a shell
 holds it, waits for it to end.
@@ -77,17 +79,23 @@ STATE_DIR = '/var/db/os-sflow'
 STATUS = STATE_DIR + '/status.json'
 LOCK = STATE_DIR + '/agent.lock'
 AGAIN = 3600            # seconds: a failure that lasts is said in the system log again after this
+# what sendto() says when the way to a collector does not take a datagram now: an interface down, no route,
+# no answer from the next hop, no address to send from, a full queue, a rule that blocks it (pf's EACCES)
+AWAY = (errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL,
+        errno.ENOBUFS, errno.EACCES)
 # why an interface is not sent, as the system log says it (the page says it in its own words)
 WHY = {settings.DISABLED: 'disabled', settings.UNASSIGNED: 'not an assigned interface',
        settings.INTERNAL_LINK: 'os-xgs-npu\'s own link, never sent', settings.GONE: 'not on this firewall'}
 
 
-def log(message, error=False):
+def log(message, error=False, warning=False):
+    """A line in the system log: an error is the agent's own fault or its firewall's - os-xgs-npu's problem
+    reporter takes it for a problem of this plugin - a warning is not."""
     if syslog is None:
         return
     try:
         syslog.openlog('sflow', syslog.LOG_PID, syslog.LOG_DAEMON)
-        syslog.syslog(syslog.LOG_ERR if error else syslog.LOG_NOTICE, message)
+        syslog.syslog(syslog.LOG_ERR if error else syslog.LOG_WARNING if warning else syslog.LOG_NOTICE, message)
     except Exception:                   # the log is no reason to stop sending
         pass
 
@@ -231,7 +239,7 @@ class Agent:
     # -- the settings ------------------------------------------------------------------------------
 
     def settings(self):
-        """The settings, read again only when config.xml changed - its time or size."""
+        """The settings, read again only when config.xml changed - its time or size - or could not be read."""
         try:
             info = os.stat(self.config)
             stamp = (info.st_mtime_ns, info.st_size)
@@ -240,7 +248,7 @@ class Agent:
         if self.conf is None or stamp is None or stamp != self.stamp:
             before = self.summary
             self.conf = settings.read(self.config, self.project)
-            self.stamp = stamp
+            self.stamp = stamp if self.conf['read'] else None
             send, _ = settings.exported(self.conf)
             self.summary = (self.conf['enabled'], self.conf['interval'], tuple(c['text'] for c in self.conf['collectors']),
                             tuple(i['key'] for i in send))
@@ -263,18 +271,18 @@ class Agent:
 
     # -- the system log, once while a thing lasts ----------------------------------------------------
 
-    def note(self, message, error=False):
+    def note(self, message, error=False, warning=False):
         """A line in the system log - none from a round that sends nothing (agent.py show), which would
         read there as what the service did."""
         if not self.muted:
-            log(message, error)
+            log(message, error, warning)
 
-    def say(self, key, message, error=True):
+    def say(self, key, message, error=True, warning=False):
         """Said in the system log when new, an hour after it last was, or when the clock went back."""
         now = self.clock()
         last = self.said.get(key)
         if last is None or now - last >= AGAIN or now < last:
-            self.note(message, error)
+            self.note(message, error, warning)
             self.said[key] = now
 
     def clear(self, key, message):
@@ -403,7 +411,7 @@ class Agent:
         return sock
 
     def deliver(self, conf, grams, now):
-        """The datagrams to each collector, the same to all; what went and what failed kept per
+        """The datagrams to each collector, the same to all; what went and what did not kept per
         collector. A collector that refuses one is not sent the rest of this round."""
         known = set()
         if safemode.off('export'):
@@ -414,14 +422,16 @@ class Agent:
             known.add(collector['text'])
             stats = self.collectors.setdefault(collector['text'], {
                 'sent': 0, 'bytes': 0, 'failed': 0, 'error': None, 'error_at': None, 'last': None})
-            for _, data in grams:
+            for at, (_, data) in enumerate(grams):
                 try:
                     self.socket_for(collector['family']).sendto(data, (collector['address'], collector['port']))
                 except OSError as exc:
-                    stats['failed'] += 1
+                    stats['failed'] += len(grams) - at
                     stats['error'] = error_text(exc)
                     stats['error_at'] = now
-                    self.say('send ' + collector['text'], '%s: not sent: %s' % (collector['text'], stats['error']))
+                    away = getattr(exc, 'errno', None) in AWAY
+                    self.say('send ' + collector['text'], '%s: not sent: %s' % (collector['text'], stats['error']),
+                             error=not away, warning=away)
                     if isinstance(exc, socket.timeout) or getattr(exc, 'errno', None) in (errno.EBADF, errno.ENOTSOCK):
                         self.close(collector['family'])
                     break

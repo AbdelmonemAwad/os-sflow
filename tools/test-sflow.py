@@ -13,8 +13,8 @@
 The datagrams are decoded here by a reader written again from sFlow version 5's own XDR
 (https://sflow.org/sflow_version_5.txt), not from sflow.py, so a field out of its place or a length
 wrong is caught rather than agreed with. What a firewall has and a test machine has not is a fixture:
-`netstat --libxo json -ibn` and `ifconfig -a` as FreeBSD 15.1 prints them, with the field names phase 0
-read on the second XGS 3300 (tools/fixtures/netstat-15.1.json, ifconfig-15.1.txt), and a config.xml
+`netstat --libxo json -ibn` and `ifconfig -a` as FreeBSD 15.1 prints them, with the field names the first lab read
+on the second XGS 3300 (tools/fixtures/netstat-15.1.json, ifconfig-15.1.txt), and a config.xml
 (tools/fixtures/config.xml) - every address a documentation one. The collectors are sockets of this
 test on the loopback.
 
@@ -25,9 +25,10 @@ interfaces to send - every assigned one or those chosen, never os-xgs-npu's own 
 dynamic ones; the rounds - sequence numbers per interface and per datagram, started again where an
 interface's counters do or its index names another, a 32-bit count that went round, the same datagrams
 to two collectors, a collector that refuses and comes back, an interface not there, netstat failing,
-ifconfig failing, off, no collector, config.xml unreadable; the agent's address; the system log told
-once while a failure lasts; the status file; the loop's rounds, its stop within a second and a round
-that fails; the page's status; and the command lines.
+ifconfig failing, off, no collector, config.xml unreadable, and read again though it did not change; the
+agent's address; the system log told once while a failure lasts, an error for the agent's own and a
+warning for the way to a collector; the status file; the loop's rounds, its stop within a second and a
+round that fails; the page's status; and the command lines.
 
     python3 tools/test-sflow.py"""
 import errno
@@ -46,6 +47,7 @@ import time
 from contextlib import redirect_stdout
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.environ['SELFCHECK_RECORD'] = ''     # nothing switched off by the self-check, wherever this runs
 sys.path.insert(0, os.path.join(ROOT, 'src', 'opnsense', 'scripts', 'sflow'))
 import agent                                                             # noqa: E402
 import counters                                                          # noqa: E402
@@ -420,8 +422,29 @@ class Clock:
         return self.at
 
 
-said = []
-agent.log = lambda message, error=False: said.append((message, error))
+class Syslog:
+    """syslog(3)'s module, keeping (severity, message)."""
+    LOG_ERR, LOG_WARNING, LOG_NOTICE, LOG_PID, LOG_DAEMON = 3, 4, 5, 1, 24
+
+    def __init__(self):
+        self.lines = []
+
+    def openlog(self, *args):
+        pass
+
+    def syslog(self, severity, message):
+        self.lines.append((severity, message))
+
+
+real_syslog, agent.syslog = agent.syslog, Syslog()
+agent.log('an error', error=True)
+agent.log('a warning', warning=True)
+agent.log('a notice')
+check('the system log: an error, a warning and a notice, each at its severity', agent.syslog.lines,
+      [(3, 'an error'), (4, 'a warning'), (5, 'a notice')])
+agent.syslog = real_syslog
+said = []               # (the line, True for an error, 'warning' for a warning, else False)
+agent.log = lambda message, error=False, warning=False: said.append((message, error or (warning and 'warning')))
 
 
 class Collector:
@@ -544,13 +567,17 @@ del said[:]
 
 
 class Refusing:
-    def __init__(self, inner, refuse):
+    def __init__(self, inner, refuse, code=errno.EHOSTUNREACH, after=0):
         self.inner = inner
         self.refuse = refuse
+        self.code = code
+        self.after = after
 
     def sendto(self, data, where):
         if where[0] == self.refuse:
-            raise OSError(errno.EHOSTUNREACH, os.strerror(errno.EHOSTUNREACH))
+            if self.after <= 0:
+                raise OSError(self.code, os.strerror(self.code))
+            self.after -= 1
         return self.inner.sendto(data, where)
 
     def close(self):
@@ -558,6 +585,11 @@ class Refusing:
 
 
 box.read = reading()
+box.round()
+before = decode(one.take()[0])
+if six:
+    six.take()
+del said[:]
 plain = box.socket_for(4)
 box.sockets[4] = Refusing(plain, '127.0.0.1')
 box.round()
@@ -565,14 +597,53 @@ box.round()
 check('a collector that refuses: its failures counted, its error kept, said once in two rounds',
       (box.collectors[one.text]['failed'], box.collectors[one.text]['error'][:12],
        [m for m, e in said if e]), (2, 'EHOSTUNREACH', ['%s: not sent: EHOSTUNREACH: %s' % (one.text, os.strerror(errno.EHOSTUNREACH))]))
+check('it is said as a warning: the way to the collector is down, not the agent', [e for m, e in said], ['warning'])
 check('nothing reached it', one.take(0.2), [])
 if six:
     check('the other collector went on getting each round', len(six.take()), 2)
 del said[:]
 box.sockets[4] = plain
+later = json.loads(NETSTAT)
+for row in later['statistics']['interface']:
+    if row['name'] == 'oxp1' and row['network'].startswith('<Link'):
+        row['received-bytes'] += 7000
+box.read = reading(json.dumps(later))
 box.round()
-check('it takes them again: its error gone, and said', (box.collectors[one.text]['error'], said, len(one.take())),
+back = one.take()
+check('it takes them again: its error gone, and said', (box.collectors[one.text]['error'], said, len(back)),
       (None, [('%s: sent again' % one.text, False)], 1))
+back = decode(back[0])
+check('what it missed: the datagrams\' and the samples\' numbers went on over the two rounds, and the counters are '
+      'totals, with what went by meanwhile',
+      (back['sequence'] - before['sequence'], {s['index']: s['sequence'] for s in back['samples']}[9]
+       - {s['index']: s['sequence'] for s in before['samples']}[9],
+       ifc(back)[9]['ifInOctets'] - ifc(before)[9]['ifInOctets']), (3, 3, 7000))
+if six:
+    six.take()
+box.read = reading()
+del said[:]
+levels = {}
+for code in (errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL, errno.ENOBUFS,
+             errno.EACCES, errno.EINVAL, errno.EMSGSIZE, errno.ENOMEM):
+    box.said.clear()
+    del said[:]
+    box.sockets[4] = Refusing(plain, '127.0.0.1', code)
+    box.deliver({'collectors': settings.read(config(collectors=one.text), PROJECT)['collectors']}, [(1, b'one')], clock.at)
+    levels[errno.errorcode[code]] = [e for m, e in said]
+check('what the network answers is a warning, anything else an error of the agent\'s', levels, dict(
+    [(name, ['warning']) for name in ('ENETDOWN', 'ENETUNREACH', 'EHOSTDOWN', 'EHOSTUNREACH', 'EADDRNOTAVAIL', 'ENOBUFS',
+                                      'EACCES')] + [(name, [True]) for name in ('EINVAL', 'EMSGSIZE', 'ENOMEM')]))
+stats = box.collectors[one.text]
+stats.update(sent=0, failed=0)
+box.sockets[4] = Refusing(plain, '127.0.0.1', after=1)
+box.deliver({'collectors': settings.read(config(collectors=one.text), PROJECT)['collectors']},
+            [(1, b'one'), (2, b'two'), (3, b'three')], clock.at)
+check('three datagrams, the second refused: one sent, and the two that did not go both counted', (
+    stats['sent'], stats['failed'], one.take(0.2)), (1, 2, [b'one']))
+box.config = path = config(collectors=one.text + (',' + six.text if six else ''))
+box.sockets[4] = plain
+box.round()
+one.take()
 if six:
     six.take()
 del said[:]
@@ -668,6 +739,21 @@ unread = box.round()
 check('config.xml unreadable: nothing sent, the error kept', (one.take(0.2), unread['error']['message']),
       ([], 'config.xml could not be read'))
 check('its code: config', (unread['error']['code'], unread['error']['detail']), ('config', ''))
+# a file that is there and could not be opened once - a firewall out of open files, say - and did not change
+box.config = config(collectors=one.text)
+readable = settings.read_root
+
+
+def once(path):
+    settings.read_root = readable
+    raise OSError(errno.ENFILE, os.strerror(errno.ENFILE))
+
+
+settings.read_root = once
+unread = box.round()
+again = box.round()
+check('config.xml not to be opened once: read again at the next round, though it did not change',
+      (unread['error'] and unread['error']['code'], again['error'], len(one.take())), ('config', None, 1))
 
 # the agent's address
 box.config = config(collectors=one.text, agent='lan')

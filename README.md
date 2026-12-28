@@ -33,10 +33,10 @@
 The interfaces' counters sent to up to two collectors as sFlow version 5 counter samples - on an XGS appliance with what the coprocessor forwards itself counted in - every 20 seconds by default.
 
 > **1.0.3, the latest release (2026-12-22); 1.0.0 was the first (2026-12-02).** The first part is here:
-> counter samples of each interface, the phase 0 check having shown that the hardware gives counts and
+> counter samples of each interface, the first lab having shown that the hardware gives counts and
 > not packets. Off by default. 1.0.1 to 1.0.3 changed the self-check and comment lines, not the agent.
 >
-> **On two appliances (2026-11-22 and 2026-11-29).** It ran on the second XGS 3300 and the XGS 136;
+> **On two appliances (2026-11-22 to 2026-12-28).** It ran on the second XGS 3300 and the XGS 136;
 > what ran there, with its figures, and what has not run yet and why, is under
 > [What is tested](#what-is-tested).
 
@@ -76,7 +76,11 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
   bridges; the name each sample carries lets a collector follow an interface to its new index;
 - **the collectors** - up to two, IPv4 or IPv6, on UDP 6343 unless another port is given, each sent the
   same datagrams, of 1,400 bytes at most (the sFlow MIB's default); more interfaces than one datagram
-  holds go in the next;
+  holds go in the next. One the network does not reach now - no route, an interface down, a rule that
+  blocks it - is tried again each round: the page says why, and the system log says it once as a
+  warning, again each hour while it lasts, and when it is sent to again. What it missed is not sent
+  later: the counters are totals, so its next sample holds what went by meanwhile, and the gap in the
+  datagrams' numbers says how many it missed;
 - **the agent's address** - the address each datagram names as its agent's, which a collector keeps this
   firewall's interfaces under, so best one that does not change (the sFlow MIB asks it to be invariant):
   automatic, the address the firewall sends from to the first collector it has a route to - each asked
@@ -139,7 +143,7 @@ All of this is read from the sources. A front port's samples and a bridge's were
 second XGS 3300 on 2026-11-22 ([What is tested](#what-is-tested)); a VLAN's and a lagg's in hardware,
 and any of it in hardware on the XGS 136, are not measured yet.
 
-These counters are what this plugin sends. Phase 0's lab measured a port's on 2026-11-19, with the same
+These counters are what this plugin sends. The first lab measured a port's on 2026-11-19, with the same
 netstat, before the agent was written:
 
 - **the second XGS 3300** (its coprocessor on vendor version 22): one TCP connection of 200,000,000 bytes
@@ -181,7 +185,7 @@ and the samples of traffic in hardware on the XGS 136.
 - **no counters the host does not keep** - multicast and broadcast apart, unknown protocols and drops out
   go as not available; errors and drops are the host interface's, not the switch chip's or the
   coprocessor's own (the XGS 3300's port errors are on XGS: Ports);
-- **no host counters** - the processor, memory and disks are not sent: the plan's item is the network's
+- **no host counters** - the processor, memory and disks are not sent: what this sends is the network's
   counters;
 - **no SNMP** - a collector that names interfaces by SNMP finds none here; the page lists each
   interface's index;
@@ -191,20 +195,21 @@ and the samples of traffic in hardware on the XGS 136.
 ## Not yet, and why
 
 - **packet samples from the coprocessor's copies** - its copies of the frames it forwards, which
-  os-xgs-npu can give a capture: on the second XGS 3300 in phase 0, a reader not in promiscuous mode got
+  os-xgs-npu can give a capture: on the second XGS 3300 in the first lab, a reader not in promiscuous mode got
   99.4 % and 99.55 % of a UDP stream's frames at 100 and 900 Mbit/s with nothing dropped, and dropped
   7,195 at 500 Mbit/s. On 2026-11-29, on the same box, a reader of every copy written in Python with
   nothing but its standard library, not in promiscuous mode, inbound only, keeping 1 frame in 1,000 by
   count, saw every copy of a 30-second UDP stream of 1,400-byte datagrams with 0 kernel drops at 100, 500
   and 900 Mbit/s (8,735, 44,644 and 80,359 frames a second), at 0.7 %, 3.4 % and 5.9 % of one core; the
   host stayed 95.9 % idle or more over its eight cores. Nothing of it has run on the XGS 136 yet (below).
-  The plan's next part; until then, counters only.
+  A later part; until then, counters only.
 - **the rest of the lab** - what ran on the two appliances is under [What is tested](#what-is-tested);
   what has not, and why, at its end.
 - **ifOutDiscards** - sent as not available, which the specification allows when it is so in every
   sample: netstat gives drops out only with `-d`, which writes a second `dropped-packets` in the same
-  JSON object, and the command the agent runs is phase 0's.
-- **the page in a browser** - not opened yet, in either theme or language.
+  JSON object, and the agent runs the command as it was measured, without it.
+- **photographs of the page** - it was opened and used in a browser on the XGS 136
+  ([What is tested](#what-is-tested)); its photographs are still to be taken on the lab's appliances.
 
 ## What is tested
 
@@ -228,7 +233,7 @@ its main of 2026-11-21:
 - **the counters in hardware** - three TCP transfers of 200,000,000 bytes from F1 to F2, the flow maker
   on, Interval 5: each interface's delta between two samples is the box's own netstat between the same
   times, and against the frames the far end received F2 out reads +0.096 %, +0.095 % and +0.000 %
-  (F1 in +0.097 %, +0.095 %, +0.001 %), within the plan's 0.25 %; every byte arrived;
+  (F1 in +0.097 %, +0.095 %, +0.001 %), within the 0.25 % asked for; every byte arrived;
 - **through the host** - the same with the flow maker off: +0.055 %, +0.000 % and +0.031 %;
 - **Count hardware traffic off** - the driver's `lif_apply` 0, the fifth card red, and of a transfer in
   hardware the samples hold only what the host carried before the coprocessor took it (32 and 42 frames
@@ -304,6 +309,16 @@ before and after on both; 1.0.2's `selfcheck_core.py` in place of the installed 
 second XGS 3300 on 2026-12-22, with cron stopped while three of its jobs' children ran, cron said not
 running after 61 seconds of looking again, and 4/4 with cron started again.
 
+**2026-12-28, the XGS 136**, OPNsense 26.7.11, with the page's own Apply, 1.0.4 first and then this code: a
+second collector, 192.0.2.10, whose route was a reject route for a minute, and the first one beside it:
+
+- **the line in the system log** - "192.0.2.10:6343: not sent: ENETUNREACH: Network is unreachable" once, an
+  error with 1.0.4 and a warning with this code; "sent again" at the first round after the route was gone, with
+  both; the first collector was sent every round meanwhile;
+- **os-xgs-npu's problem reporter** - a report of this plugin from 1.0.4's line, none from this code's;
+- **Not sent** - with 15 interfaces a round is two datagrams. 1.0.4 counted 1 after the first round and 3 after
+  the third; this code counted 2 after the first and 4 after the second.
+
 **Not run on an appliance yet, and why:**
 
 - **traffic in hardware on the XGS 136** - the counters in hardware against the far end, the driver's
@@ -319,14 +334,11 @@ running after 61 seconds of looking again, and 4/4 with cron started again.
   that adapter;
 - **a lagg** - none is cabled on the second XGS 3300; it waits on recabling;
 - **a plain OPNsense**, without os-xgs-npu - its lab virtual machine needs administrator rights to start;
-- **a CARP address** as the agent's - neither box has one;
-- **the page in a browser**, in either theme or language - on the boxes the page's data was read through
-  `configctl sflow status`, `agent.py show` and the page's controller.
+- **a CARP address** as the agent's - neither box has one.
 
-**Away from an appliance**, from main (last run in the repository's checks on 2026-12-22, at 8dc3e38) -
-the checks, run under Python 3.14, PHP 8.5 and node 24:
+**Away from an appliance** - the checks, last run on 2026-12-27 under Python 3.14, PHP 8.5 and node 24:
 
-- **the agent** - `tools/test-sflow.py`, 166 checks: the datagrams read back by a decoder written again
+- **the agent** - `tools/test-sflow.py`, 172 checks: the datagrams read back by a decoder written again
   from the specification's XDR - every field of `if_counters` in its place, counters not available all
   ones, values unknown 0, the address union, `port_name` beside it, 30 samples in three datagrams of at
   most 1,400 bytes and FreeBSD's longest names nine to a datagram, sequence numbers going round past
@@ -342,11 +354,13 @@ the checks, run under Python 3.14, PHP 8.5 and node 24:
   counted on its members - its two families' records, the first reading, a port first seen, a lagg's
   ports, a member with a VLAN left out and said, the driver adding nothing, its record not read and read
   again, the bridge made again, and nothing asked of the driver without os-xgs-npu or a bridge; a
-  collector refusing and coming back - said in the system log once, again after an hour or when the
-  clock went back - netstat failing or not JSON, ifconfig failing, an interface not there, off, no
-  collector, config.xml unreadable, each round's error with its code; the agent's address, a collector
-  with no route first or second, the last address kept; `show` writing nothing to the system log; the
-  status file; the loop's rounds, the first wait's random length, its stop within a second, Settings'
+  collector refusing and coming back - said in the system log once, as a warning where the network
+  answered so, again after an hour or when the clock went back; every datagram not sent counted, the
+  numbers going on and the counters totals when it is back - netstat failing or not JSON, ifconfig
+  failing, an interface not there, off, no collector, config.xml unreadable, and read again though it
+  did not change, each round's error with its code; the agent's address, a collector with no route
+  first or second, the last address kept; `show` writing nothing to the system log; the status file;
+  the loop's rounds, the first wait's random length, its stop within a second, Settings'
   Apply (SIGHUP) in a wait, config.xml read again and the sequences going on, a round that fails; one
   agent at a time, the service's waiting for one from a shell; the page's status, failing among its
   states, and never "sending" while the self-check has the export switched off; the command lines;
@@ -366,9 +380,12 @@ the checks, run under Python 3.14, PHP 8.5 and node 24:
   agent stopped first at a removal, the directories of the package's files left to pkg, nothing done by
   the old package in an upgrade, every configd action the scripts ask for there, a self-check still
   running stopped by the removal;
-- **the self-update** - `tools/test-self-update.py`, 67 checks, as os-blocklists has it, and a repository
+- **how a release is laid down** (2026-12-27) - `tools/test-copy-files.py`, 41 checks: each file whole, by a
+  rename, and none of them where the disk has no room for all; the release keys it holds and no other; and what
+  the package's removal takes of a release installed over it;
+- **the self-update** - `tools/test-self-update.py`, 71 checks, as os-blocklists has it, and a repository
   with no release said as none, not as a failure;
-- **self-check** - `tools/test-selfcheck-core.py`, 262 checks, the common part os-xgs-npu's kit
+- **self-check** - `tools/test-selfcheck-core.py`, the common part os-xgs-npu's kit
   writes, and `tools/test-selfcheck.py`, 14 checks, this plugin's own: netstat's JSON as FreeBSD 15.1
   gives it read whole, a field renamed failing with the counter named, no link row or an error of
   netstat's failing, one that did not end in time or was not started no answer, the part in use while on with a collector and not without one, and the agent sending nothing
@@ -398,7 +415,8 @@ It checks the PHP with `php -l` and the Python with `py_compile` before anything
 `src/` onto `/usr/local`, puts the page in the menu (`place-menu.sh`: XGS with os-xgs-npu, Reporting
 without), and stops the agent, or starts it again where sFlow is on: nothing is sent until sFlow is
 turned on in Settings with a collector. Safe to run again: the settings in config.xml are kept, and an
-agent that runs is started again on the new code, its sequence numbers from 1.
+agent that runs is started again on the new code, its sequence numbers from 1. Where the disk has no room
+for the new files, the ones before stay as they were.
 
 `sh install/uninstall.sh` stops the agent and removes its files, its menu entry and what it last did.
 The settings stay in config.xml.
@@ -441,7 +459,8 @@ update, the firewall short of memory or room - is no failure: every part stays a
 a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
 with the library still left out, has failed.
 
-The self-checks of all the plugins installed look one after another, never all at once. The record of the
+The self-checks of all the plugins installed look one after another, so that they do not load the firewall
+together; one that has waited half an hour for its turn looks all the same. The record of the
 last one is `/var/db/os-sflow/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
 behaves with real traffic.
 

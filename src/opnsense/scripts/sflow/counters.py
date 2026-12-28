@@ -10,13 +10,13 @@
 # licence text, as the licence's first condition requires. Removing, shortening or rewording these
 # lines, or presenting such a work without them, infringes the author's copyright.
 #
-"""What the agent reads of the interfaces, with FreeBSD's own programs, read only (settled point 4):
+"""What the agent reads of the interfaces, with FreeBSD's own programs, read only:
 
   netstat --libxo json -ibn    the counters - packets, bytes, errors and drops in, packets, bytes and
                                errors out - from each interface's link row, <Link#N>, whose N is the
                                interface's index; and its flags, so whether it is up and promiscuous.
                                These are the counters os-xgs-npu adds the coprocessor's counts to
-                               (count_ports): what phase 0 measured on both appliances.
+                               (count_ports): what the first lab measured on both appliances.
   ifconfig -a                  what netstat does not say: the link's status, its media - so its speed
                                and duplex - and what kind of interface it is, by the lines ifconfig
                                prints for it; and its addresses, for the agent's own.
@@ -28,7 +28,7 @@
                                (ifi_epoch), the sFlow MIB's ifCounterDiscontinuityTime: an interface made
                                again is a counter reset even where its counts are past the old ones.
 
-The field names are FreeBSD 15.1's, as phase 0 read them on the second XGS 3300 (received-packets,
+The field names are FreeBSD 15.1's, as the first lab read them on the second XGS 3300 (received-packets,
 received-bytes, received-errors, dropped-packets, sent-packets, sent-bytes, send-errors, collisions,
 flags, mtu, name, network, address; usr.bin/netstat/if.c). Nothing here talks to a driver.
 """
