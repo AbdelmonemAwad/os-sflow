@@ -15,6 +15,21 @@ os-xgs-npu.
 Plugin Changelog
 ================
 
+1.0.5
+
+* A collector the network does not reach is a warning in the log, no
+  longer an error: no route, an interface down, or a rule that blocks
+  it. As an error it made a problem report of the plugin with os-xgs-npu
+* "Not sent" on the page counts every datagram a collector missed. It
+  counted one a round
+* A config.xml that could not be opened once is read again at the next
+  round. Nothing was sent until it changed or Apply was pressed
+* An install or an update that stops in the middle leaves the version
+  before in place and running: each file is laid down whole, by a
+  rename. The package's removal takes what a later release brought too
+* The self-check looks again where its own record is damaged, and says
+  so where the disk is full
+
 1.0.4
 
 * A netstat that did not end in time switches nothing off. One that ends

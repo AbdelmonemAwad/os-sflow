@@ -32,9 +32,10 @@
 
 The interfaces' counters sent to up to two collectors as sFlow version 5 counter samples - on an XGS appliance with what the coprocessor forwards itself counted in - every 20 seconds by default.
 
-> **1.0.3, the latest release (2026-12-22); 1.0.0 was the first (2026-12-02).** The first part is here:
+> **1.0.5, the latest release (2026-12-28); 1.0.0 was the first (2026-12-02).** The first part is here:
 > counter samples of each interface, the first lab having shown that the hardware gives counts and
-> not packets. Off by default. 1.0.1 to 1.0.3 changed the self-check and comment lines, not the agent.
+> not packets. Off by default. 1.0.5 makes a collector out of reach a warning and counts all it missed;
+> 1.0.1 to 1.0.4 changed the self-check and comment lines, not the agent.
 >
 > **On two appliances (2026-11-22 to 2026-12-28).** It ran on the second XGS 3300 and the XGS 136;
 > what ran there, with its figures, and what has not run yet and why, is under
