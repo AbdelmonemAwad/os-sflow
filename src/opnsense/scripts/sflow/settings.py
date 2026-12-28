@@ -40,16 +40,16 @@ CONFIG = '/conf/config.xml'
 # sFlow's own port, the default of the sFlow MIB: "All sFlow Agents and applications should default to
 # using UDP port 6343" (sFlow version 5).
 PORT = 6343
-# Two collectors at most (settled point 8).
+# Two collectors at most.
 COLLECTORS = 2
-# How often each interface's counters are sent, in seconds (settled point 5: 20 by default). At most 120:
+# How often each interface's counters are sent, in seconds (20 by default). At most 120:
 # an sFlow packet counter is 32 bits, and at 10 Gbit/s of the smallest frames (14.88 million a second) it
 # goes round in 288 s; a collector sees every turn only when it gets a sample within each.
 INTERVAL = 20
 INTERVAL_MIN = 5
 INTERVAL_MAX = 120
 
-# os-xgs-npu's own links, never sent (settled point 6): the inspector's port and the management link to
+# os-xgs-npu's own links, never sent: the inspector's port and the management link to
 # the coprocessor - oxmgmt0 on the XGS 3300, mvmgmt0 on the XGS 136, which os-xgs-npu assigns as an
 # interface. The model's InterfaceFields leave them out by the same pattern (Sflow.xml).
 INTERNAL = re.compile(r'^(oxips|oxmgmt|mvmgmt)[0-9]+$')
@@ -205,8 +205,8 @@ DISABLED, UNASSIGNED, INTERNAL_LINK, GONE = 'disabled', 'unassigned', 'internal'
 
 
 def exported(conf):
-    """(the interfaces to send, those not sent): every enabled assigned interface when none is chosen
-    (settled point 6), else the chosen ones, in config.xml's order. Each not sent says why ('reason'):
+    """(the interfaces to send, those not sent): every enabled assigned interface when none is chosen,
+    else the chosen ones, in config.xml's order. Each not sent says why ('reason'):
     disabled; not an assigned interface (a key given through the API, or one no longer assigned);
     os-xgs-npu's own link, never sent; or gone - assigned and enabled, but with no device (the agent
     says the same of one whose device is not on this firewall)."""

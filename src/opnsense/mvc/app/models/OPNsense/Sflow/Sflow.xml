@@ -24,7 +24,7 @@
                 <Required>Y</Required>
                 <Default>0</Default>
             </enabled>
-            <!-- Up to two collectors, IPv4 or IPv6, the port 6343 where none is given (settled point 8):
+            <!-- Up to two collectors, IPv4 or IPv6, the port 6343 where none is given:
                  OPNsense's own field for NetFlow's destinations, with the port left optional. Two at
                  most, and an address the agent can send to, are Sflow.php's checks. -->
             <collectors type="IPPortField">
@@ -33,7 +33,7 @@
                 <PortOptional>Y</PortOptional>
                 <ValidationMessage>An IPv4 or IPv6 address, with a port after it where it is not 6343: 192.0.2.10, 192.0.2.10:6343, 2001:db8::10 or [2001:db8::10]:6343.</ValidationMessage>
             </collectors>
-            <!-- The interfaces to send; none chosen is every assigned one (settled point 6). Enabled ones
+            <!-- The interfaces to send; none chosen is every assigned one. Enabled ones
                  only, as Reporting: NetFlow offers them, and never os-xgs-npu's own links - its
                  inspector's port and the management link to the coprocessor (settings.py INTERNAL). -->
             <interfaces type="InterfaceField">
@@ -44,7 +44,7 @@
                     <if>/^(?!(oxips|oxmgmt|mvmgmt)[0-9]+$).*/</if>
                 </Filters>
             </interfaces>
-            <!-- Seconds between two samples of each interface's counters (settled point 5: 20). -->
+            <!-- Seconds between two samples of each interface's counters (20). -->
             <interval type="IntegerField">
                 <Required>Y</Required>
                 <Default>20</Default>
@@ -52,7 +52,7 @@
                 <MaximumValue>120</MaximumValue>
                 <ValidationMessage>Seconds, from 5 to 120.</ValidationMessage>
             </interval>
-            <!-- Where the agent's address comes from (settled point 8: one of the firewall's own): an
+            <!-- Where the agent's address comes from (one of the firewall's own): an
                  interface's address, or, left empty, the address the firewall sends from to the first
                  collector. -->
             <agent type="InterfaceField">

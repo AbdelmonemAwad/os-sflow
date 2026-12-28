@@ -18,6 +18,14 @@ if [ -n "${PKG_UPGRADE}" ]; then
 	exit 0
 fi
 
+# A release installed over this package brought files pkg does not know of, a hook or a line in cron among
+# them. install/copy-files.sh keeps the list of what it laid down: what pkg left of it goes too.
+if [ -f /usr/local/share/os-sflow/files ]; then
+	while IFS= read -r FILE; do
+		rm -f "/usr/local/${FILE}" "/usr/local/${FILE}.pkgsave"
+	done < /usr/local/share/os-sflow/files
+fi
+
 if [ -x /usr/local/opnsense/scripts/firmware/register.php ]; then
 	/usr/local/opnsense/scripts/firmware/register.php remove os-sflow > /dev/null 2>&1 || true
 fi

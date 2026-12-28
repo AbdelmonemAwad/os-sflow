@@ -85,7 +85,7 @@ class Node {
     get text() {
         if (this.raw !== null) {
             /* a textarea's content is text, markup and all, as a browser parses it */
-            return unescape(this.tag === 'textarea' ? this.raw : this.raw.replace(/<[^>]*>/g, ''));
+            return unescape(this.tag === 'textarea' ? this.raw : this.raw.split(/<[^>]*>/).join(''));
         }
         return this.children.map(c => (typeof c === 'string' ? c : c.text)).join('');
     }

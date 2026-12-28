@@ -142,7 +142,7 @@
         }
 
         /*
-         * Four cards (the plan's): the agent, the collectors, the interfaces and the last round. A fifth
+         * Four cards: the agent, the collectors, the interfaces and the last round. A fifth
          * where os-xgs-npu is installed and does not add the coprocessor's counts to the interfaces'
          * counters: then the samples miss what it forwards.
          */

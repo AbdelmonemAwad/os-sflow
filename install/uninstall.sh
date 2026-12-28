@@ -31,6 +31,11 @@ rm -f /usr/local/etc/rc.syshook.d/start/50-sflow-selfcheck \
     /usr/local/etc/rc.syshook.d/update/50-sflow-selfcheck \
     /usr/local/etc/cron.d/sflow-selfcheck \
     /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/SflowSelfCheckStatus.php
+# pkg keeps a file it finds in the place of one of its own as <name>.pkgsave, and cron and OPNsense's hooks run
+# whatever lies in their folders: such a copy of a file of the plugin's is taken away.
+rm -f /usr/local/etc/cron.d/sflow-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/50-sflow-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/update/50-sflow-selfcheck.pkgsave
 # selfcheck: end
 
 # the hook, the rc script and the actions, then everything else src/ lays down

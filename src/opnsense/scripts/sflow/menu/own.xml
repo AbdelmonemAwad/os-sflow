@@ -12,7 +12,7 @@
 <menu>
     <!--
         Where os-xgs-npu is not installed: under Reporting, beside NetFlow, which exports flows as
-        this page exports counters (settled point 10). No order is given. place-menu.sh copies this
+        this page exports counters. No order is given. place-menu.sh copies this
         file, or xgs.xml, to the model's Menu/Menu.xml.
     -->
     <Reporting>

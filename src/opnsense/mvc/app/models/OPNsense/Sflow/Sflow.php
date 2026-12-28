@@ -19,7 +19,7 @@ use OPNsense\Base\Messages\Message;
 
 class Sflow extends BaseModel
 {
-    /* two collectors at most (settled point 8); scripts/sflow/settings.py COLLECTORS */
+    /* two collectors at most; scripts/sflow/settings.py COLLECTORS */
     const COLLECTORS = 2;
 
     /**

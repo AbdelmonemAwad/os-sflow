@@ -16,9 +16,9 @@ absolute paths are moved into the temporary root - /usr/local, /var/db/os-sflow,
 /var/lib/php/tmp and /var/lib/php/cache, the caches in /tmp, /conf/config.xml, /bin/pkill,
 /usr/sbin/daemon, /etc/rc.subr - and stand-ins answer for what only a firewall has: service, configctl,
 pkill, daemon and rc.subr, each writing down how it was called (pkill kills nothing here). What FreeBSD
-does otherwise is bridged in the copy: BSD's `cp -R dir/` copies what dir holds, written `dir/.` for
-GNU's cp; BSD's `mktemp -t prefix` takes a prefix, which a stand-in gives GNU's mktemp; and install's -o
-root -g wheel, which a test run by anyone cannot take, is left out by a stand-in.
+does otherwise is bridged in the copy: BSD's `mktemp -t prefix` takes a prefix, which a stand-in gives
+GNU's mktemp; and install's -o root -g wheel, which a test run by anyone cannot take, is left out by a
+stand-in.
 
 What is checked is what the scripts do: which files are laid down with which modes, where the menu
 goes, that nothing is copied when a file has a syntax error, the page's Apply - off by default, so the
@@ -97,7 +97,6 @@ class Box:
             text = re.sub(r'(?<![\w/.-])(/usr/local/|/var/lib/php/tmp/|/var/lib/php/cache|/tmp/opnsense_|/var/db/os-sflow|'
                           r'/var/run/sflow|/conf/config\.xml|/bin/pkill|/usr/sbin/daemon\b|/etc/rc\.subr)',
                           lambda m: self.fake + m.group(1), text)
-            text = text.replace('cp -R "${HERE}/src/" ', 'cp -R "${HERE}/src/." ')
             with open(path, 'w', encoding='utf-8', newline='\n') as handle:
                 handle.write(text)
         hook = self.fake + HOOK
