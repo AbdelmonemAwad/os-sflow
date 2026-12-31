@@ -131,8 +131,8 @@ os-xgs-npu's sources:
   no entry for such a VLAN (its driver's source), so the host carries its traffic and counts it.
 
 All of this is read from the sources. A front port's samples and a bridge's were measured on the
-second XGS 3300 on 2026-11-22 ([What is tested](#what-is-tested)); a VLAN's and a lagg's in hardware,
-and any of it in hardware on the XGS 136, are not measured yet.
+second XGS 3300 on 2026-11-22, and on the XGS 136 on 2026-12-30 ([What is tested](#what-is-tested)); a VLAN's
+and a lagg's in hardware are not measured yet.
 
 These counters are what this plugin sends. The first lab measured a port's on 2026-11-19, with the same
 netstat, before the agent was written:
@@ -157,8 +157,8 @@ The coprocessor's counts this plugin relies on are per port, not per connection,
 received, with no counter going back (2026-11-22).
 
 The agent's own samples against the wire, a front port's and a bridge's among them, were measured on
-2026-11-22: [What is tested](#what-is-tested). **Not measured yet:** a VLAN's and a lagg's in hardware,
-and the samples of traffic in hardware on the XGS 136.
+2026-11-22, and in hardware on the XGS 136 on 2026-12-30: [What is tested](#what-is-tested). **Not measured
+yet:** a VLAN's and a lagg's in hardware.
 
 ## What it does not do
 
@@ -192,8 +192,10 @@ and the samples of traffic in hardware on the XGS 136.
   nothing but its standard library, not in promiscuous mode, inbound only, keeping 1 frame in 1,000 by
   count, saw every copy of a 30-second UDP stream of 1,400-byte datagrams with 0 kernel drops at 100, 500
   and 900 Mbit/s (8,735, 44,644 and 80,359 frames a second), at 0.7 %, 3.4 % and 5.9 % of one core; the
-  host stayed 95.9 % idle or more over its eight cores. Nothing of it has run on the XGS 136 yet (below).
-  A later part; until then, counters only.
+  host stayed 95.9 % idle or more over its eight cores. The same reader on the XGS 136 on 2026-12-30: every
+  copy as well, 0 kernel drops at 100, 500 and 900 Mbit/s (8,929, 44,641 and 80,358 frames a second), at 0.8 %,
+  4.5 % and 8.0 % of one core; but its four cores, which take both ports' copies in, were idle 87.1 %, 74.7 %
+  and 54.7 % of the time. A later part; until then, counters only.
 - **the rest of the lab** - what ran on the two appliances is under [What is tested](#what-is-tested);
   what has not, and why, at its end.
 - **ifOutDiscards** - sent as not available, which the specification allows when it is so in every
@@ -310,15 +312,28 @@ second collector, 192.0.2.10, whose route was a reject route for a minute, and t
 - **Not sent** - with 15 interfaces a round is two datagrams. 1.0.4 counted 1 after the first round and 3 after
   the third; this code counted 2 after the first and 4 after the second.
 
+**2026-12-30 22:50-22:53 UTC, the XGS 136, traffic in hardware**, OPNsense 26.7.11 with os-xgs-npu as it stood that
+night, 1.0.5 of this plugin: a client behind Port11, a member of bridge0, takes 299 MB from the second XGS 3300
+beyond Port8 at 200 Mbit/s, and a collector on the network adds up what this plugin sends:
+
+| | Port8 in, by the samples | sent by the XGS 3300 | bridge0 out |
+|---|---|---|---|
+| in hardware | 314,003,092 bytes | 314,000,493 | 314,005,872 |
+| in hardware | 314,007,818 | 314,004,915 | 314,012,474 |
+| in hardware | 314,001,368 | 313,998,513 | 314,006,072 |
+| through the host, automatic acceleration off | 315,006,282 | 315,006,586 | 315,011,922 |
+| in hardware, Count hardware traffic off | 63,350 | 313,997,368 | 68,990 |
+
+- **the bytes in hardware** are within 0.001 % of what was sent; what came back by Port8 was 6,970,187 bytes of
+  6,971,426 (0.02 %);
+- **the frames** that came in on a port in hardware are counted 0.3 % low by the coprocessor itself: 210,464 of
+  211,191. Those that went out are not;
+- **what came in by Port11 in hardware** was counted four bytes a frame low, 6,548,970 bytes for 6,971,426: only the
+  ports behind the switch have those four bytes more in the coprocessor's count, and os-xgs-npu's driver took them
+  off on every port. os-xgs-npu 1.0.0-beta.1 counts Port9 to Port12 whole.
+
 **Not run on an appliance yet, and why:**
 
-- **traffic in hardware on the XGS 136** - the counters in hardware against the far end, the driver's
-  `lif_counted` port lines (it prints a port only once a hardware count has come for it, and none had),
-  a transfer through bridge0, and a transfer in hardware with Count hardware traffic off. The far end is
-  the second XGS 3300's host beyond the 136's Port8, and the lab PC had no route to it through the 136:
-  on 2026-11-30 its ping from its address on the 136's F1 failed with nothing sent. They wait on that
-  route, made by hand on the PC with administrator rights; a transfer through bridge0 also needs a host
-  with an address on one of its members;
 - **a VLAN in hardware** (second XGS 3300) - the lab VLAN was made and sent, but none of its 5 frames
   reached the far end, a virtual machine whose network adapter most likely does not pass tagged frames as
   it is set up (not verified: reading it needs administrator rights). It waits on a VLAN trunk set on
