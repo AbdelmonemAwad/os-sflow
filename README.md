@@ -37,6 +37,19 @@ The interfaces' counters sent to up to two collectors as sFlow version 5 counter
 
 <p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#how-the-traffic-in-hardware-is-counted">How the traffic in hardware is counted</a> &middot; <a href="#what-it-does-not-do">What it does not do</a> &middot; <a href="#not-yet-and-why">Not yet, and why</a> &middot; <a href="#what-is-tested">What is tested</a> &middot; <a href="#installation">Installation</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#where-it-fits">Where it fits</a> &middot; <a href="#self-check">Self-check</a> &middot; <a href="#licence">Licence</a></p>
 
+<p>
+<a href="https://npuforge.org/docs/manual/sflow/"><picture>
+  <source media="(min-width: 641px) and (prefers-color-scheme: dark)" srcset="https://npuforge.org/readme/tour/os-sflow-dark.svg">
+  <source media="(min-width: 641px) and (prefers-color-scheme: light)" srcset="https://npuforge.org/readme/tour/os-sflow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://npuforge.org/readme/tour/os-sflow-narrow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://npuforge.org/readme/tour/os-sflow-narrow-light.svg">
+  <img src="https://npuforge.org/readme/tour/os-sflow-light.svg" alt="XGS: sFlow in OPNsense on an XGS 3300, and under each page what was measured: 0.001 % between what sFlow counted of a transfer in hardware and what arrived at its end." width="100%">
+</picture></a>
+</p>
+
+**Its page** on the second XGS 3300 with the lab's own traffic, and under it what was measured. What each part of it
+does, step by step: [the user guide](https://npuforge.org/docs/manual/sflow/).
+
 ## What it does
 
 **Reporting: sFlow** (XGS: sFlow, order 71, when os-xgs-npu is installed), one page, off by default:
