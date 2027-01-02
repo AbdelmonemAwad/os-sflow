@@ -22,6 +22,10 @@
 
 The interfaces' counters sent to up to two collectors as sFlow version 5 counter samples - on an XGS appliance with what the coprocessor forwards itself counted in - every 20 seconds by default.
 
+**How to use its page**, tab by tab, with pictures and what each value means:
+[the user guide](https://npuforge.org/docs/manual/sflow/), and
+[the same in Arabic](https://npuforge.org/ar/manual/sflow/).
+
 > **1.0.5, the latest release (2026-12-28); 1.0.0 was the first (2026-12-02).** The first part is here:
 > counter samples of each interface, the first lab having shown that the hardware gives counts and
 > not packets. Off by default. 1.0.5 makes a collector out of reach a warning and counts all it missed;
@@ -201,8 +205,6 @@ yet:** a VLAN's and a lagg's in hardware.
 - **ifOutDiscards** - sent as not available, which the specification allows when it is so in every
   sample: netstat gives drops out only with `-d`, which writes a second `dropped-packets` in the same
   JSON object, and the agent runs the command as it was measured, without it.
-- **photographs of the page** - it was opened and used in a browser on the XGS 136
-  ([What is tested](#what-is-tested)); its photographs are still to be taken on the lab's appliances.
 
 ## What is tested
 
